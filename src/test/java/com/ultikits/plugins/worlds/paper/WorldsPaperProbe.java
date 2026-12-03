@@ -146,7 +146,7 @@ public final class WorldsPaperProbe extends JavaPlugin {
     }
 
     private void verifyLegacyWorldStorage(Class<?> serviceType, Object service, String name, World.Environment environment,
-                                          UUID originalId, boolean startup) throws ReflectiveOperationException {
+                                          UUID originalId, boolean startup) throws IOException, ReflectiveOperationException {
         Path level = getServer().getLevelDirectory().toAbsolutePath().normalize();
         var load = serviceType.getMethod("loadWorld", String.class);
         var unload = serviceType.getMethod("unloadWorld", String.class, boolean.class);
