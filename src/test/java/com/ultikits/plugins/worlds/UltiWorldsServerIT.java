@@ -8,11 +8,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @UltiToolsServerTest(alsoInstall = "target/paper-plugins/UltiWorldsPaperProbe.jar")
 class UltiWorldsServerIT {
+    private static final Pattern INFO_PREFIX = Pattern.compile("^\\[(?:[^\\]]*[ /])?INFO]\\s*:[ \\t]?");
+    private static final String PROBE_PREFIX = "[UltiWorldsPaperProbe] WorldProbe ";
+
     @Test
     void packagedModuleRegistersCommandsAndPreservesSavedData(RealServer server) throws IOException, InterruptedException {
         server.assertModuleLoaded("UltiWorlds");
@@ -37,21 +41,22 @@ class UltiWorldsServerIT {
         assertThat(consoleLines(log, "world", "world list"))
                 .containsExactly("This command can only be performed in GAME!");
         assertThat(consoleLines(log, "world list", "done console"))
-                .contains("Incorrect argument for command")
-                .noneMatch(line -> line.contains("World List"));
+                .containsExactly("Incorrect argument for command", "world list<--[HERE]");
     }
 
     private static List<String> consoleLines(String log, String command, String nextMarker) {
-        String start = "] [UltiWorldsPaperProbe]: WorldProbe " + command + "\n";
-        String end = "] [UltiWorldsPaperProbe]: WorldProbe " + nextMarker + "\n";
-        int from = log.indexOf(start);
-        int to = log.indexOf(end, from + start.length());
-        assertThat(from).as("Console reply starts after %s", command).isNotNegative();
-        assertThat(to).as("Console reply ends before %s", nextMarker).isGreaterThan(from);
-        return log.substring(from + start.length(), to).lines()
-                .filter(line -> line.contains("] [Server thread/INFO]: "))
-                .map(line -> line.substring(line.indexOf("] [Server thread/INFO]: ") + "] [Server thread/INFO]: ".length()))
+        List<String> messages = log.lines().map(INFO_PREFIX::matcher)
+                .filter(prefix -> prefix.find()).map(prefix -> prefix.replaceFirst(""))
                 .toList();
+        int from = messages.indexOf(PROBE_PREFIX + command);
+        int to = messages.indexOf(PROBE_PREFIX + nextMarker);
+        assertThat(from).as("Console reply starts after %s; tail: %s", command, logTail(log)).isNotNegative();
+        assertThat(to).as("Console reply ends before %s; tail: %s", nextMarker, logTail(log)).isGreaterThan(from);
+        return messages.subList(from + 1, to);
+    }
+
+    private static String logTail(String log) {
+        return log.substring(Math.max(0, log.length() - 3500));
     }
 
     private static String waitForProbe(RealServer server, String operation) throws IOException, InterruptedException {
