@@ -48,6 +48,7 @@ class InventoryIsolationServiceTest {
         UltiWorldsTestHelper.setField(service, "config", mockConfig);
         UltiWorldsTestHelper.setField(service, "dataOperator", mockDataOperator);
         UltiWorldsTestHelper.setField(service, "plugin", mockPlugin);
+        UltiWorldsTestHelper.setField(service, "messages", UltiWorldsTestHelper.messages());
 
         when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(mockDataOperator);
         // A write that matched its stored row: the counted update reports one row written. An
@@ -187,13 +188,11 @@ class InventoryIsolationServiceTest {
             // Another writer deleted the row after it was read: the counted update writes nothing
             // and says so, on every storage type.
             when(mockDataOperator.updateCounted(any(WorldInventory.class))).thenReturn(0);
-            when(UltiWorldsTestHelper.getMockPlugin().i18n(anyString()))
-                    .thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("en"));
 
             service.saveInventory(player, "world");
 
-            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("en", "log.inventory.save_failed")
-                    .replace("{PLAYER}", "TestPlayer");
+            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("en", "worlds.log.inventory.save_failed")
+                    .replace("<player>", "TestPlayer");
             verify(UltiWorldsTestHelper.getMockLogger()).error(expected);
         }
 
@@ -206,8 +205,6 @@ class InventoryIsolationServiceTest {
 
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
             mockQueryReturning(UltiWorldsTestHelper.createSampleWorldInventory(player.getUniqueId(), "world"));
-            when(UltiWorldsTestHelper.getMockPlugin().i18n(anyString()))
-                    .thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("en"));
 
             service.saveInventory(player, "world");
 
@@ -542,11 +539,11 @@ class InventoryIsolationServiceTest {
             when(mockDataOperator.updateCounted(any())).thenThrow(new RuntimeException("DB error"));
 
             // Should not throw; the console line follows the server's language.
-            when(UltiWorldsTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("zh"));
+            UltiWorldsTestHelper.useLanguage("zh");
             service.saveInventory(player, "world");
 
             // Logger should have been called with error
-            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "log.inventory.save_failed").replace("{PLAYER}", "TestPlayer");
+            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "worlds.log.inventory.save_failed").replace("<player>", "TestPlayer");
             verify(UltiWorldsTestHelper.getMockPlugin().getLogger()).error(eq(expected), any(Exception.class));
         }
 
@@ -1131,7 +1128,6 @@ class InventoryIsolationServiceTest {
         @Test
         @DisplayName("a world listed twice, differing only by case, is reported and stays in the first group")
         void caseDuplicateIsReported() {
-            when(mockPlugin.i18n(anyString())).thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("en"));
             when(mockConfig.getSharedWorldGroups()).thenReturn(Arrays.asList("world,world_nether", "WORLD,other"));
             service.init();
 

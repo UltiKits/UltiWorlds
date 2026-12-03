@@ -1,136 +1,247 @@
 package com.ultikits.plugins.worlds.gui;
 
-import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
+import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.service.DeleteConfirmationWindow;
 import com.ultikits.plugins.worlds.service.WorldService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-
-import org.bukkit.entity.Player;
-import org.junit.jupiter.api.AfterEach;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import org.bukkit.Material;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.InventoryView;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
-import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
 
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * {@code UltiKits/UltiWorlds#19}: the two guards the confirm button itself carries, now that
- * {@code /world delete} reaches this page. The page stays open for as long as the player leaves it
- * open, so what was true when the command ran is re-checked at the moment of the irreversible step.
- *
- * <ul>
- *   <li>A page deletes at most once: a second confirm on the same page never calls the service
- *       again.</li>
- *   <li>A player who no longer holds {@code ultiworlds.admin.delete} when pressing confirm deletes
- *       nothing, and is told so.</li>
- * </ul>
- *
- * <p>Each test has a control in the same class: the first confirm does delete, and a player who
- * still holds the permission does delete -- so neither guard passes by refusing everything.
- *
- * @author wisdomme
- * @version 2.0.0
- */
-@DisplayName("WorldDeleteConfirmPage confirm-time guards (UltiWorlds#19)")
+@UltiToolsTest(UltiWorlds.class)
 class WorldDeleteConfirmPageGuardsTest {
+    private static final int OK = 23;
+    private static final int CANCEL = 21;
+    private static final String WORLD = "scratchw";
 
-    private WorldService worldService;
-    private UltiToolsPlugin plugin;
-    private Player player;
+    @Autowired
+    private WorldService worlds;
+    @Autowired
+    private Messages messages;
+    private WorldDeletion calls;
+    private PlayerMock player;
+    private TestTime time;
+
+    @ConfigureTestBeans
+    static void replaceWorldDeletion(BeanOverrides beans) {
+        beans.replace(UltiWorlds.class, WorldService.class, new WorldDeletion());
+    }
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiWorldsTestHelper.setUp();
-        plugin = UltiWorldsTestHelper.getMockPlugin();
-        worldService = mock(WorldService.class);
-        WorldConfig config = mock(WorldConfig.class);
-        when(config.getDefaultWorld()).thenReturn("world");
-        when(worldService.getConfig()).thenReturn(config);
-        when(worldService.getDeleteConfirmationWindow()).thenReturn(new DeleteConfirmationWindow());
-        when(worldService.isDeleteProtected(anyString())).thenReturn(false);
-        when(worldService.deleteWorld("scratchw")).thenReturn(true);
-        player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiWorldsTestHelper.tearDown();
+    void setUp(ServerMock server) {
+        UltiTools.getInstance().getConfig().set("language", "en");
+        calls = (WorldDeletion) worlds;
+        calls.reset();
+        if (server.getWorld(WORLD) == null) {
+            server.addSimpleWorld(WORLD);
+        }
+        player = server.addPlayer();
+        player.setOp(true);
+        time = new TestTime(server);
     }
 
     @Test
-    @DisplayName("a second confirm on the same page never calls the service again")
-    void deletesAtMostOnce() {
-        WorldDeleteConfirmPage page = new WorldDeleteConfirmPage(player, worldService, "scratchw", plugin);
-
-        DeleteConfirmPageDriver.confirm(page);
-        verify(worldService, times(1)).deleteWorld("scratchw");
-
-        DeleteConfirmPageDriver.confirm(page);
-        verify(worldService, times(1)).deleteWorld("scratchw");
-        verify(plugin, times(1)).i18n("command.delete.success");
+    void deletesAtMostOnce(ServerMock server) {
+        InventoryView window = open(server);
+        click(server, window, OK);
+        assertThat(calls.deletions).containsExactly(WORLD);
+        click(server, window, OK);
+        assertThat(calls.deletions).containsExactly(WORLD);
+        assertReply("worlds.command.delete.success", Arg.string("world", WORLD));
     }
 
     @Test
-    @DisplayName("confirm without ultiworlds.admin.delete deletes nothing and says why")
-    void confirmWithoutThePermissionDeletesNothing() {
-        when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(false);
-        WorldDeleteConfirmPage page = new WorldDeleteConfirmPage(player, worldService, "scratchw", plugin);
-
-        DeleteConfirmPageDriver.confirm(page);
-
-        verify(worldService, never()).deleteWorld(anyString());
-        verify(plugin).i18n("error.no_permission");
+    void confirmWithoutThePermissionDeletesNothing(ServerMock server) {
+        InventoryView window = open(server);
+        player.setOp(false);
+        click(server, window, OK);
+        assertThat(calls.deletions).isEmpty();
+        assertReply("worlds.error.no_permission");
     }
 
     @Test
-    @DisplayName("after the window has closed, a later OK deletes nothing")
-    void anOkAfterCloseDeletesNothing() {
-        WorldDeleteConfirmPage page = new WorldDeleteConfirmPage(player, worldService, "scratchw", plugin);
-
-        DeleteConfirmPageDriver.close(page);
-        DeleteConfirmPageDriver.confirm(page);
-
-        verify(worldService, never()).deleteWorld(anyString());
+    void anOkAfterCloseDeletesNothing(ServerMock server) {
+        InventoryView window = open(server);
+        player.closeInventory();
+        click(server, window, OK);
+        assertThat(calls.deletions).isEmpty();
+        assertThat(player.nextComponentMessage()).isNull();
     }
 
     @Test
-    @DisplayName("a click on the OK slot's index in the player's own inventory deletes nothing")
-    void anOkSlotClickInThePlayersOwnInventoryDeletesNothing() {
-        WorldDeleteConfirmPage page = new WorldDeleteConfirmPage(player, worldService, "scratchw", plugin);
-
-        DeleteConfirmPageDriver.clickOkSlotInPlayersOwnInventory(page);
-
-        verify(worldService, never()).deleteWorld(anyString());
+    void anOkSlotClickInThePlayersOwnInventoryDeletesNothing(ServerMock server) {
+        InventoryView window = open(server);
+        click(server, window, bottomSlot(window, OK));
+        assertThat(calls.deletions).isEmpty();
+        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(window.getTopInventory());
     }
 
     @Test
-    @DisplayName("control: an OK click in the page's own inventory deletes, and a later stray click does not count against it")
-    void anOkClickInThePagesOwnInventoryDeletes() {
-        WorldDeleteConfirmPage page = new WorldDeleteConfirmPage(player, worldService, "scratchw", plugin);
-        DeleteConfirmPageDriver.clickOkSlotInPlayersOwnInventory(page);
-
-        DeleteConfirmPageDriver.confirm(page);
-
-        verify(worldService, times(1)).deleteWorld("scratchw");
+    void anOkClickInThePagesOwnInventoryDeletes(ServerMock server) {
+        InventoryView window = open(server);
+        click(server, window, bottomSlot(window, OK));
+        assertThat(calls.deletions).isEmpty();
+        click(server, window, OK);
+        assertThat(calls.deletions).containsExactly(WORLD);
     }
 
     @Test
-    @DisplayName("control: confirm with ultiworlds.admin.delete deletes")
-    void confirmWithThePermissionDeletes() {
-        when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(true);
-        WorldDeleteConfirmPage page = new WorldDeleteConfirmPage(player, worldService, "scratchw", plugin);
+    void confirmWithThePermissionDeletes(ServerMock server) {
+        InventoryView window = open(server);
+        assertThat(player.hasPermission("ultiworlds.admin.delete")).isTrue();
+        click(server, window, OK);
+        assertThat(calls.deletions).containsExactly(WORLD);
+        assertReply("worlds.command.delete.success", Arg.string("world", WORLD));
+    }
 
-        DeleteConfirmPageDriver.confirm(page);
+    @Test
+    void failedDeletionReportsOnlyFailureAndClosesThePage(ServerMock server) {
+        InventoryView window = open(server);
+        calls.succeeds = false;
+        click(server, window, OK);
+        assertThat(calls.deletions).containsExactly(WORLD);
+        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(window.getTopInventory());
+        assertReply("worlds.command.delete.failed", Arg.string("world", WORLD));
+    }
 
-        verify(worldService).deleteWorld("scratchw");
-        verify(plugin, never()).i18n("error.no_permission");
+    @Test
+    void cancelClosesWithoutDeleting(ServerMock server) {
+        InventoryView window = open(server);
+        click(server, window, CANCEL);
+        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(window.getTopInventory());
+        click(server, window, OK);
+        assertThat(calls.deletions).isEmpty();
+        assertReply("worlds.command.delete.cancelled");
+    }
+
+    @Test
+    void aNowProtectedWorldCannotBeDeleted(ServerMock server) {
+        InventoryView window = open(server);
+        calls.protectedNow = true;
+        click(server, window, OK);
+        assertThat(calls.deletions).isEmpty();
+        assertReply("worlds.world.delete.protected", Arg.string("world", WORLD));
+    }
+
+    @Test
+    void aNowDefaultWorldCannotBeDeleted(ServerMock server) {
+        InventoryView window = open(server);
+        calls.config.setDefaultWorld("SCRATCHW");
+        click(server, window, OK);
+        assertThat(calls.deletions).isEmpty();
+        assertReply("worlds.world.delete.default");
+    }
+
+    @Test
+    void expiresAfterThirtySeconds(ServerMock server) {
+        InventoryView window = open(server);
+        calls.now += DeleteConfirmationWindow.WINDOW_MILLIS + 1;
+        click(server, window, OK);
+        assertThat(calls.deletions).isEmpty();
+        assertReply("worlds.world.delete.expired", Arg.string("world", WORLD),
+                Arg.number("seconds", DeleteConfirmationWindow.WINDOW_SECONDS));
+    }
+
+    @Test
+    void refusesAnOlderWindowAfterAnotherDeletionStarts(ServerMock server) {
+        InventoryView window = open(server);
+        calls.now++;
+        worlds.getDeleteConfirmationWindow().invalidate("SCRATCHW");
+        click(server, window, OK);
+        assertThat(calls.deletions).isEmpty();
+        assertReply("worlds.world.delete.invalidated", Arg.string("world", WORLD));
+    }
+
+    private InventoryView open(ServerMock server) {
+        assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
+        assertThat(calls.deletions).isEmpty();
+        time.advanceTicks(1);
+        InventoryView window = player.getOpenInventory();
+        assertThat(window.getTopInventory().getSize()).isEqualTo(27);
+        assertThat(window.getTopInventory().getItem(OK).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        assertThat(window.getTopInventory().getItem(CANCEL).getType()).isEqualTo(Material.RED_STAINED_GLASS_PANE);
+        assertThat(player.nextComponentMessage()).isNull();
+        return window;
+    }
+
+    private static int bottomSlot(InventoryView window, int slot) {
+        for (int raw = window.getTopInventory().getSize(); raw < window.countSlots(); raw++) {
+            if (window.convertSlot(raw) == slot) {
+                return raw;
+            }
+        }
+        throw new AssertionError("No raw slot corresponds to the requested bottom inventory slot");
+    }
+
+    private void click(ServerMock server, InventoryView window, int rawSlot) {
+        var click = new InventoryClickEvent(window, InventoryType.SlotType.CONTAINER, rawSlot,
+                ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        server.getPluginManager().callEvent(click);
+        time.advanceTicks(1);
+    }
+
+    private void assertReply(String key, Arg... arguments) {
+        new MessageAssertions(messages).assertMessage(player, messages.key(key), arguments);
+        assertThat(player.nextComponentMessage()).isNull();
+    }
+
+    private static final class WorldDeletion extends WorldService {
+        private final WorldConfig config = new WorldConfig("config/worlds.yml");
+        private final List<String> deletions = new ArrayList<>();
+        private long now;
+        private DeleteConfirmationWindow window;
+        private boolean protectedNow;
+        private boolean succeeds;
+
+        void reset() {
+            config.setDefaultWorld("world");
+            deletions.clear();
+            now = 0;
+            window = new DeleteConfirmationWindow(() -> now);
+            protectedNow = false;
+            succeeds = true;
+        }
+
+        @Override
+        public WorldConfig getConfig() {
+            return config;
+        }
+
+        @Override
+        public DeleteConfirmationWindow getDeleteConfirmationWindow() {
+            return window;
+        }
+
+        @Override
+        public boolean isDeleteProtected(String name) {
+            return protectedNow;
+        }
+
+        @Override
+        public boolean deleteWorld(String name) {
+            deletions.add(name);
+            return succeeds;
+        }
     }
 }

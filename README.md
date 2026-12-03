@@ -2,13 +2,15 @@
 
 <div align="center">
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-6.3.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 [![License](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
 **UltiWorlds** 是 UltiTools-API 框架下的多世界管理模块，提供完整的世界创建、传送、保护和背包隔离功能。
 
-Requires UltiTools-API 6.3.0 or later; an older framework refuses to load this module. /
-需要 UltiTools-API 6.3.0 或更高版本；更早的框架会拒绝加载本模块。
+Requires UltiTools-API 7.1.0 or later; an older framework refuses to load this module. /
+需要 UltiTools-API 7.1.0 或更高版本；更早的框架会拒绝加载本模块。
+
+Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
 
 [English](#english) | [简体中文](#简体中文)
 
@@ -17,6 +19,13 @@ Requires UltiTools-API 6.3.0 or later; an older framework refuses to load this m
 ---
 
 ## 简体中文
+
+### 从 6.x 升级
+
+- 旧 `lang/` 自定义文案不会自动导入。按[文案对照表](docs/migration-6x-to-7x.md)把自定义值抄进
+  `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`，改用 MiniMessage 标签和命名参数，再运行 `/ul reload UltiWorlds`。
+- 模块只重载或删除已有可验证位置记录的卸载世界。升级前已卸载的世界可能没有记录；若新旧布局下还有同名目录，模块也会拒绝操作。请备份存档并手动核实世界及其数据，不要通过改名或删除文件来绕过提示。
+- 升级前备份隔离背包数据库。7.x 写出的物品数据不能由 6.x 读取，回退时需要升级前的备份。
 
 ### ✨ 功能特性
 
@@ -243,13 +252,20 @@ world_isolation:
 
 ### 📦 Installation
 
-1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 6.3.0 or later (required)
+1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 or later (required)
 2. Download UltiWorlds module
 3. Place in `plugins/UltiTools/plugins/` directory
 4. Restart server
 5. Configure `config/worlds.yml` as needed
 
 ### ⚠️ Known limitations
+
+- Old `lang/` overrides are not imported. Use the [migration table](docs/migration-6x-to-7x.md) to copy your overrides to
+  `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` with MiniMessage tags and named arguments, then run `/ul reload UltiWorlds`.
+- An unloaded world can be reloaded or deleted only if UltiWorlds has a verifiable record of its storage location. This can exclude worlds unloaded before upgrading. If there is a same-name entry in both layouts, the module refuses the operation. Back up and inspect the saves manually rather than renaming or deleting entries to bypass the check.
+- `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
+- Do not move or replace world directories while the server is running. A same-name directory replaced by a third party between unloading and deletion is not protected by the module.
+- Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 
 - **First creation of world settings uses a stable ID to prevent same-name duplicate rows; existing rows are not migrated.**
   Existing row IDs and settings are retained. Same-name duplicates created before upgrading are not merged or deleted;

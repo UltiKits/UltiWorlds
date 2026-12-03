@@ -1,15 +1,17 @@
 package com.ultikits.plugins.worlds;
 
 import java.io.File;
-import java.util.Arrays;
-import java.util.List;
 
 import com.ultikits.plugins.worlds.config.RemovedConfigKeys;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.service.WorldService;
+import com.ultikits.plugins.worlds.util.WorldText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 
 /**
  * UltiWorlds - Multi-world management module.
@@ -37,9 +39,12 @@ public class UltiWorlds extends UltiToolsPlugin {
      */
     private static final String CONFIG_PATH = WorldConfig.class.getAnnotation(ConfigEntity.class).value();
 
+    @Autowired
+    private Messages messages;
+
     @Override
     public boolean registerSelf() {
-        getLogger().info(i18n("worlds_enabled"));
+        getLogger().info(WorldText.plain(messages, messages.key("worlds.worlds_enabled")));
         // Deleting a key from WorldConfig does nothing to the operator's existing file, so tell them
         // about any key this version no longer reads.
         warnAboutRemovedConfigKeys();
@@ -61,9 +66,10 @@ public class UltiWorlds extends UltiToolsPlugin {
     private void warnAboutRemovedConfigKeys() {
         // Advisory only: nothing it throws may cost the module its enable or its reload.
         try {
-            RemovedConfigKeys.warnAboutLeftovers(operatorConfigFile(), getLogger()::warn, this);
+            RemovedConfigKeys.warnAboutLeftovers(operatorConfigFile(), getLogger()::warn, messages);
         } catch (RuntimeException e) {
-            getLogger().warn(e, i18n("log.removed_key_check_failed").replace("{FILE}", CONFIG_PATH));
+            getLogger().warn(e, WorldText.plain(messages, messages.key("worlds.log.removed_key_check_failed"),
+                    Arg.string("file", CONFIG_PATH)));
         }
     }
 
@@ -80,8 +86,4 @@ public class UltiWorlds extends UltiToolsPlugin {
         return getConfigFile(CONFIG_PATH);
     }
 
-    @Override
-    public List<String> supported() {
-        return Arrays.asList("zh", "en");
-    }
 }

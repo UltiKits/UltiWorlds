@@ -49,6 +49,7 @@ class WorldServiceTest {
         UltiWorldsTestHelper.setField(worldService, "config", mockConfig);
         UltiWorldsTestHelper.setField(worldService, "dataOperator", mockDataOperator);
         UltiWorldsTestHelper.setField(worldService, "plugin", mockPlugin);
+        UltiWorldsTestHelper.setField(worldService, "messages", UltiWorldsTestHelper.messages());
 
         when(mockPlugin.getDataOperator(WorldSettings.class)).thenReturn(mockDataOperator);
         // A write that matched its stored row: the counted update reports one row written. An
@@ -322,7 +323,7 @@ class WorldServiceTest {
                 boolean result = worldService.teleportToWorld(player, "unknown");
 
                 assertThat(result).isFalse();
-                verify(player).sendMessage(anyString());
+                verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
             }
         }
 
@@ -344,7 +345,7 @@ class WorldServiceTest {
                 boolean result = worldService.teleportToWorld(player, "blocked_world");
 
                 assertThat(result).isFalse();
-                verify(player).sendMessage(anyString());
+                verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
             }
         }
 
@@ -366,7 +367,7 @@ class WorldServiceTest {
                 boolean result = worldService.teleportToWorld(player, "locked_world");
 
                 assertThat(result).isFalse();
-                verify(player).sendMessage(anyString());
+                verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
             }
         }
 
@@ -389,7 +390,7 @@ class WorldServiceTest {
                 boolean result = worldService.teleportToWorld(player, "special");
 
                 assertThat(result).isFalse();
-                verify(player).sendMessage(anyString());
+                verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
             }
         }
 
@@ -414,7 +415,7 @@ class WorldServiceTest {
                 boolean result = worldService.teleportToWorld(player, "world");
 
                 assertThat(result).isFalse();
-                verify(player).sendMessage(anyString());
+                verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
             }
         }
 
@@ -448,7 +449,7 @@ class WorldServiceTest {
                 assertThat(loc.getX()).isEqualTo(100.5);
                 assertThat(loc.getY()).isEqualTo(64.0);
                 assertThat(loc.getZ()).isEqualTo(-200.5);
-                verify(player, atLeastOnce()).sendMessage(anyString());
+                verify(player, atLeastOnce()).sendMessage(any(net.kyori.adventure.text.Component.class));
             }
         }
 
@@ -526,7 +527,7 @@ class WorldServiceTest {
 
                 assertThat(result).isTrue();
                 // The display name fallback should use "world" instead of null
-                verify(player, atLeastOnce()).sendMessage(anyString());
+                verify(player, atLeastOnce()).sendMessage(any(net.kyori.adventure.text.Component.class));
             }
         }
 
@@ -655,7 +656,7 @@ class WorldServiceTest {
                 boolean result = worldService.unloadWorld("myworld", true);
 
                 verify(playerInWorld).teleport(defaultSpawn);
-                verify(playerInWorld).sendMessage(anyString());
+                verify(playerInWorld).sendMessage(any(net.kyori.adventure.text.Component.class));
                 assertThat(result).isTrue();
             }
         }
@@ -703,53 +704,6 @@ class WorldServiceTest {
         }
 
         @Test
-        @DisplayName("deleteWorld should accept a loaded world whose name predates the wizard's format")
-        void deleteWorldAcceptsANameOutsideTheWizardFormat() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                World defaultWorld = mock(World.class);
-                Location defaultSpawn = mock(Location.class);
-                when(defaultWorld.getSpawnLocation()).thenReturn(defaultSpawn);
-                when(world.getPlayers()).thenReturn(Collections.emptyList());
-
-                bukkit.when(() -> Bukkit.getWorld("legacy.world")).thenReturn(world);
-                when(world.getName()).thenReturn("legacy.world");
-                bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(defaultWorld);
-                when(defaultWorld.getName()).thenReturn("world");
-                bukkit.when(() -> Bukkit.unloadWorld(world, false)).thenReturn(true);
-                bukkit.when(() -> Bukkit.getWorldContainer()).thenReturn(new java.io.File(System.getProperty("java.io.tmpdir")));
-
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-                mockQueryReturning(null);
-
-                boolean result = worldService.deleteWorld("legacy.world");
-
-                assertThat(result).isTrue();
-            }
-        }
-
-        @Test
-        @DisplayName("deleteWorld should remove from database and cache regardless of report value")
-        void deleteWorldRemovesData() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld("deleted_world")).thenReturn(null);
-                bukkit.when(() -> Bukkit.getWorldContainer()).thenReturn(new java.io.File(System.getProperty("java.io.tmpdir")));
-
-                WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("deleted_world");
-                settings.setId("5");
-                Query<WorldSettings> mockQuery = mockQueryReturning(settings);
-
-                boolean result = worldService.deleteWorld("deleted_world");
-
-                // The database row is still removed even though nothing was loaded and no folder
-                // existed -- but that alone does not make the report true (see
-                // deleteReportsFalseWhenThereWasNothingToDelete below).
-                assertThat(result).isFalse();
-                verify(mockQuery).delete();
-            }
-        }
-
-        @Test
         @DisplayName("deleteReportsFalseWhenThereWasNothingToDelete")
         void deleteReportsFalseWhenThereWasNothingToDelete() {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
@@ -764,147 +718,6 @@ class WorldServiceTest {
             }
         }
 
-        @Test
-        @DisplayName("deleteReportsTrueWhenSomethingWasRemoved")
-        void deleteReportsTrueWhenSomethingWasRemoved() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                World defaultWorld = mock(World.class);
-                Location defaultSpawn = mock(Location.class);
-                when(defaultWorld.getSpawnLocation()).thenReturn(defaultSpawn);
-                when(world.getPlayers()).thenReturn(Collections.emptyList());
-
-                bukkit.when(() -> Bukkit.getWorld("live_world")).thenReturn(world);
-                when(world.getName()).thenReturn("live_world");
-                bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(defaultWorld);
-                when(defaultWorld.getName()).thenReturn("world");
-                bukkit.when(() -> Bukkit.unloadWorld(world, false)).thenReturn(true);
-                bukkit.when(() -> Bukkit.getWorldContainer()).thenReturn(new java.io.File(System.getProperty("java.io.tmpdir")));
-
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-                mockQueryReturning(null);
-
-                boolean result = worldService.deleteWorld("live_world");
-
-                assertThat(result).isTrue();
-            }
-        }
-
-        @Test
-        @DisplayName("deleteStillReportsFalseWhenUnloadFails")
-        void deleteStillReportsFalseWhenUnloadFails() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                World defaultWorld = mock(World.class);
-                Location defaultSpawn = mock(Location.class);
-                when(defaultWorld.getSpawnLocation()).thenReturn(defaultSpawn);
-                when(world.getPlayers()).thenReturn(Collections.emptyList());
-
-                bukkit.when(() -> Bukkit.getWorld("stubborn_world")).thenReturn(world);
-                when(world.getName()).thenReturn("stubborn_world");
-                bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(defaultWorld);
-                when(defaultWorld.getName()).thenReturn("world");
-                bukkit.when(() -> Bukkit.unloadWorld(world, false)).thenReturn(false);
-
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-
-                boolean result = worldService.deleteWorld("stubborn_world");
-
-                assertThat(result).isFalse();
-                // Nothing on disk is touched when the unload itself fails.
-                bukkit.verify(() -> Bukkit.getWorldContainer(), never());
-            }
-        }
-
-        @Test
-        @DisplayName("deleteReportsFalseWhenAFileInTheFolderCannotBeDeleted")
-        void deleteReportsFalseWhenAFileInTheFolderCannotBeDeleted() throws java.io.IOException {
-            java.io.File worldFolder = java.nio.file.Files.createTempDirectory("locked_world_").toFile();
-            java.io.File lockedSub = new java.io.File(worldFolder, "locked");
-            java.io.File innerFile = new java.io.File(lockedSub, "inner.dat");
-            assertThat(lockedSub.mkdir()).isTrue();
-            assertThat(innerFile.createNewFile()).isTrue();
-            // Removing an entry requires write permission on its *parent* directory, not on the
-            // entry itself -- stripping write from lockedSub is what makes innerFile.delete()
-            // (and, in turn, lockedSub.delete(), since it stays non-empty) fail.
-            assertThat(lockedSub.setWritable(false)).isTrue();
-
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld(worldFolder.getName())).thenReturn(null);
-                bukkit.when(Bukkit::getWorldContainer).thenReturn(worldFolder.getParentFile());
-                // Stub the query chain so that, if a regression makes this method reach the
-                // database-delete step unconditionally again (the pre-fix behaviour), the test
-                // fails on the assertions below rather than crashing on an unstubbed mock.
-                mockQueryReturning(null);
-
-                boolean result = worldService.deleteWorld(worldFolder.getName());
-
-                assertThat(result).isFalse();
-                assertThat(worldFolder).exists();
-                // The settings row must be kept when the folder was only partially removed.
-                verify(mockDataOperator, never()).query();
-            } finally {
-                lockedSub.setWritable(true);
-                innerFile.delete();
-                lockedSub.delete();
-                worldFolder.delete();
-            }
-        }
-
-        @Test
-        @DisplayName("deleteReportsTrueWhenTheWorldFolderIsFullyDeleted")
-        void deleteReportsTrueWhenTheWorldFolderIsFullyDeleted() throws java.io.IOException {
-            java.io.File worldFolder = java.nio.file.Files.createTempDirectory("fully_deleted_world_").toFile();
-            java.io.File subDir = new java.io.File(worldFolder, "region");
-            assertThat(subDir.mkdir()).isTrue();
-            assertThat(new java.io.File(subDir, "r.0.0.mca").createNewFile()).isTrue();
-
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld(worldFolder.getName())).thenReturn(null);
-                bukkit.when(Bukkit::getWorldContainer).thenReturn(worldFolder.getParentFile());
-
-                Query<WorldSettings> mockQuery = mockQueryReturning(null);
-
-                boolean result = worldService.deleteWorld(worldFolder.getName());
-
-                assertThat(result).isTrue();
-                assertThat(worldFolder).doesNotExist();
-                verify(mockQuery).delete();
-            }
-        }
-
-        @Test
-        @DisplayName("deleteRemovesOnlyTheLinkEntryForALinkedDirectory")
-        void deleteRemovesOnlyTheLinkEntryForALinkedDirectory() throws java.io.IOException {
-            java.io.File linkTarget = java.nio.file.Files.createTempDirectory("linked_target_").toFile();
-            java.io.File targetFile = new java.io.File(linkTarget, "shared.dat");
-            assertThat(targetFile.createNewFile()).isTrue();
-
-            java.io.File worldFolder = java.nio.file.Files.createTempDirectory("linked_world_").toFile();
-            java.io.File linkEntry = new java.io.File(worldFolder, "datapacks");
-            java.nio.file.Files.createSymbolicLink(linkEntry.toPath(), linkTarget.toPath());
-
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld(worldFolder.getName())).thenReturn(null);
-                bukkit.when(Bukkit::getWorldContainer).thenReturn(worldFolder.getParentFile());
-
-                Query<WorldSettings> mockQuery = mockQueryReturning(null);
-
-                boolean result = worldService.deleteWorld(worldFolder.getName());
-
-                assertThat(result).isTrue();
-                // A linked directory is not part of the world folder, so only the link entry is
-                // removed -- the world folder (and the link inside it) are gone, but the link's
-                // target keeps its own contents.
-                assertThat(worldFolder).doesNotExist();
-                assertThat(linkTarget).exists();
-                assertThat(targetFile).exists();
-                verify(mockQuery).delete();
-            } finally {
-                targetFile.delete();
-                linkTarget.delete();
-            }
-        }
     }
 
     /**
@@ -943,10 +756,10 @@ class WorldServiceTest {
 
             // Should not throw - catches the exception internally; the console line follows the
             // server's language.
-            when(UltiWorldsTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("zh"));
+            UltiWorldsTestHelper.useLanguage("zh");
             WorldSettings held = worldService.changeSettings("world", s -> s.setHidden(true));
 
-            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "log.settings_update_failed");
+            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "worlds.log.settings_update_failed");
             verify(UltiWorldsTestHelper.getMockLogger()).error(eq(expected), any(IllegalAccessException.class));
             assertThat(held.isHidden()).isTrue();
             assertThat(worldService.getOrCreateSettings("world")).isSameAs(held);
@@ -961,12 +774,10 @@ class WorldServiceTest {
             // The row was deleted after the settings were cached (another server on a shared
             // database, or an administrator): the re-read finds none, and nothing is written.
             mockQueryReturning(null);
-            when(UltiWorldsTestHelper.getMockPlugin().i18n(anyString()))
-                    .thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("en"));
 
             WorldSettings held = worldService.changeSettings("world", s -> s.setBlocked(true));
 
-            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("en", "log.settings_update_failed");
+            String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("en", "worlds.log.settings_update_failed");
             verify(UltiWorldsTestHelper.getMockLogger()).error(expected);
             verify(mockDataOperator, never()).updateIf(any(), any(com.ultikits.ultitools.entities.WhereCondition[].class));
             verify(mockDataOperator, never()).insert(any());
@@ -1226,9 +1037,10 @@ class WorldServiceTest {
 
                 worldService.teleportToWorld(player, "world");
 
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeast(3)).sendMessage(captor.capture());
-                List<String> messages = captor.getAllValues();
+                List<String> messages = captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList();
                 assertThat(messages).anyMatch(m -> m.contains("Line 1"));
                 assertThat(messages).anyMatch(m -> m.contains("Line 2"));
             }
@@ -1256,9 +1068,10 @@ class WorldServiceTest {
 
                 worldService.teleportToWorld(player, "world");
 
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeast(3)).sendMessage(captor.capture());
-                assertThat(captor.getAllValues()).contains("Line 1", "Line 2");
+                assertThat(captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList()).contains("Line 1", "Line 2");
             }
         }
 
@@ -1284,9 +1097,10 @@ class WorldServiceTest {
 
                 worldService.teleportToWorld(player, "world");
 
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeastOnce()).sendMessage(captor.capture());
-                List<String> messages = captor.getAllValues();
+                List<String> messages = captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList();
                 assertThat(messages).noneMatch(m -> m.contains("Should not appear"));
             }
         }
@@ -1396,9 +1210,10 @@ class WorldServiceTest {
 
                 worldService.teleportToWorld(player, "world");
 
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeast(2)).sendMessage(captor.capture());
-                List<String> messages = captor.getAllValues();
+                List<String> messages = captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList();
                 assertThat(messages).anyMatch(m -> m.contains("Welcome TestPlayer to MyWorld!"));
             }
         }
@@ -1425,9 +1240,10 @@ class WorldServiceTest {
 
                 worldService.teleportToWorld(player, "world");
 
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeast(2)).sendMessage(captor.capture());
-                List<String> messages = captor.getAllValues();
+                List<String> messages = captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList();
                 // ChatColor codes should be translated (& -> §)
                 assertThat(messages).anyMatch(m -> m.contains("§a") || m.contains("§c"));
             }
@@ -1487,9 +1303,10 @@ class WorldServiceTest {
                 worldService.teleportToWorld(player, "world");
 
                 // Verify description was sent
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeast(2)).sendMessage(captor.capture());
-                List<String> messages = captor.getAllValues();
+                List<String> messages = captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList();
                 assertThat(messages).anyMatch(m -> m.contains("Welcome to the challenge!"));
 
                 // Verify command was executed
@@ -1521,13 +1338,13 @@ class WorldServiceTest {
                 when(mockConfig.isShowDescriptionOnTeleport()).thenReturn(false);
 
                 // Should not throw exception; the console line follows the server's language.
-                when(UltiWorldsTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("zh"));
+                UltiWorldsTestHelper.useLanguage("zh");
                 worldService.getOrCreateSettings("world");
 
                 // Verify setDifficulty was NOT called
                 verify(world, never()).setDifficulty(any(org.bukkit.Difficulty.class));
-                String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "log.invalid_difficulty")
-                        .replace("{WORLD}", "world").replace("{VALUE}", "SUPERHARD");
+                String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "worlds.log.invalid_difficulty")
+                         .replace("<world>", "world").replace("<value>", "SUPERHARD");
                 verify(UltiWorldsTestHelper.getMockLogger()).warn(expected);
             }
         }
@@ -1682,11 +1499,11 @@ class WorldServiceTest {
 
                 // Second call: timer expired, should unload. The console line follows the
                 // server's language: answered from the real zh catalogue.
-                when(UltiWorldsTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(com.ultikits.plugins.worlds.i18n.CatalogueText.answer("zh"));
+                UltiWorldsTestHelper.useLanguage("zh");
                 worldService.checkAutoUnloadEmptyWorlds();
 
                 bukkit.verify(() -> Bukkit.unloadWorld(emptyWorld, true));
-                String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "log.auto_unload").replace("{WORLD}", "custom");
+                String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "worlds.log.auto_unload").replace("<world>", "custom");
                 verify(UltiWorldsTestHelper.getMockLogger()).info(expected);
             }
         }
@@ -1828,10 +1645,11 @@ class WorldServiceTest {
                 worldService.teleportToWorld(player, "world");
 
                 // Only 1 message: the teleport success message
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeastOnce()).sendMessage(captor.capture());
                 // None of the messages should be empty description lines
-                List<String> messages = captor.getAllValues();
+                List<String> messages = captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList();
                 assertThat(messages).hasSize(1);
             }
         }
@@ -1858,9 +1676,10 @@ class WorldServiceTest {
 
                 worldService.teleportToWorld(player, "world");
 
-                ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+                var captor = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
                 verify(player, atLeastOnce()).sendMessage(captor.capture());
-                List<String> messages = captor.getAllValues();
+                List<String> messages = captor.getAllValues().stream().map(
+                        net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()::serialize).toList();
                 assertThat(messages).hasSize(1); // only teleport message
             }
         }

@@ -5,6 +5,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [3.0.0-SNAPSHOT]
+
+- Migrates to UltiTools-API 7.1.0 (`api-version: 710`) on Paper 26.3 and Java 25. Copy custom `lang/` values to
+  `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` using the [MiniMessage migration table](docs/migration-6x-to-7x.md).
+  / 迁移到 UltiTools-API 7.1.0，需要 Paper 26.3 和 Java 25；按文案对照表手动迁移旧 `lang/` 的自定义值。
+- Delete uses Paper's reported directory and keeps settings unless that directory is gone. Worlds unloaded before the upgrade may have no location record; the module refuses to act on unverified or ambiguous saves. Back up and inspect those saves manually.
+  / 只删除 Paper 报告的准确目录，确认目录消失后才清除设置；升级前已卸载且无位置记录或新旧布局同名的存档需服主备份并人工检查。
+- `/world create` refuses to migrate an old-layout directory implicitly. Do not move or replace a running server's world directories: the module does not defend against same-name replacements between unloading and deletion.
+  / `/world create` 不会顺带迁移旧存档。请勿在服务器运行期间移动或替换世界目录；模块不防御卸载至删除之间的第三方同名目录替换。
+- Back up isolated inventory data before upgrading: 6.x cannot read items newly saved by 7.x.
+  / 升级前备份隔离背包数据：6.x 无法读回 7.x 新写入的物品数据。
+- From the console, named player-only commands such as `world list` now receive the framework's argument error rather than the old in-game-only reply. Bare `world`, delete-only `world help`, and the local-console `world delete` confirmation contract are unchanged.
+  / 控制台执行 `world list` 等玩家专用子命令时，新框架返回参数错误而非旧的「仅游戏内执行」；裸 `world`、只显示删除用法的 `world help` 及本机控制台的删除确认合约不变。
+
 ## [2.0.0] - 2026-10-21
 
 ### Added

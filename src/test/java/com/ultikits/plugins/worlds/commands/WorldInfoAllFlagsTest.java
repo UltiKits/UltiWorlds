@@ -1,116 +1,80 @@
 package com.ultikits.plugins.worlds.commands;
 
-import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
+import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
-import com.ultikits.plugins.worlds.i18n.CatalogueText;
 import com.ultikits.plugins.worlds.service.WorldService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-
-import org.bukkit.Bukkit;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.Difficulty;
 import org.bukkit.World;
-import org.bukkit.entity.Player;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.mockito.MockedStatic;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockbukkit.mockbukkit.world.WorldMock;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atLeast;
-import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-/**
- * Every boolean a world's settings store can be read back with {@code /world info [world]} and
- * changed with {@code /world set} (UltiKits/UltiWorlds#17). The flags are enumerated from
- * {@link WorldSettings}' own fields, so a boolean added later without a display or set path fails
- * here.
- */
-@DisplayName("/world info shows, and /world set changes, every world flag (UltiKits/UltiWorlds#17)")
+@UltiToolsTest(UltiWorlds.class)
+@DisplayName("World settings are set and read back through the commands")
 class WorldInfoAllFlagsTest {
-
-    private WorldCommand command;
-    private WorldService worldService;
-    private WorldSettings settings;
-    private Player player;
+    @Autowired
+    private WorldService worlds;
+    @Autowired
+    private Messages messages;
+    private PlayerMock player;
     private World world;
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiWorldsTestHelper.setUp();
-        UltiToolsPlugin plugin = UltiWorldsTestHelper.getMockPlugin();
-        // The real English text, so a flag's value is really inserted into its line.
-        when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
-        command = new WorldCommand();
-        worldService = mock(WorldService.class);
-        UltiWorldsTestHelper.setField(command, "worldService", worldService);
-        UltiWorldsTestHelper.setField(command, "plugin", plugin);
-        com.ultikits.plugins.worlds.config.WorldConfig config = UltiWorldsTestHelper.createDefaultConfig();
-        when(worldService.getConfig()).thenReturn(config);
-
-        player = UltiWorldsTestHelper.createMockPlayer("Viewer", UUID.randomUUID());
+    void setUp(ServerMock server) {
+        UltiTools.getInstance().getConfig().set("language", "en");
+        player = server.addPlayer();
+        player.setOp(true);
         world = player.getWorld();
-        when(world.getName()).thenReturn("world");
-        when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
-        when(world.getSeed()).thenReturn(1L);
-        when(world.getPlayers()).thenReturn(Collections.emptyList());
-        settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
-        when(worldService.getOrCreateSettings("world")).thenReturn(settings);
-        UltiWorldsTestHelper.applyChangesToHeldSettings(worldService);
     }
 
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiWorldsTestHelper.tearDown();
-    }
-
-    /** Every instance boolean of {@link WorldSettings}. */
     private static List<Field> flags() {
-        List<Field> flags = new ArrayList<>();
-        for (Field field : WorldSettings.class.getDeclaredFields()) {
-            if (field.getType() == boolean.class && !Modifier.isStatic(field.getModifiers())) {
-                field.setAccessible(true); // NOPMD - enumerating the entity's own flags
-                flags.add(field);
-            }
-        }
-        return flags;
+        return Arrays.stream(WorldSettings.class.getDeclaredFields())
+                .filter(field -> field.getType() == boolean.class && !Modifier.isStatic(field.getModifiers()))
+                .peek(field -> field.setAccessible(true))
+                .toList();
     }
 
-    /** The {@code /world set} option name for a flag: its field name, without an "Enabled" suffix. */
     private static String option(Field flag) {
-        String name = flag.getName();
-        return name.endsWith("Enabled") ? name.substring(0, name.length() - "Enabled".length()) : name;
+        return flag.getName().replaceFirst("Enabled$", "");
     }
 
-    private void setAll(boolean value) throws IllegalAccessException {
-        for (Field flag : flags()) {
+    private static void set(Field flag, WorldSettings settings, boolean value) {
+        try {
             flag.setBoolean(settings, value);
+        } catch (IllegalAccessException failure) {
+            throw new AssertionError(failure);
         }
     }
 
-    private List<String> infoLines() {
-        clearInvocations(player);
-        command.worldInfo(player);
-        ArgumentCaptor<String> lines = ArgumentCaptor.forClass(String.class);
-        verify(player, atLeast(1)).sendMessage(lines.capture());
-        return lines.getAllValues();
+    private List<String> infoLines(ServerMock server, String arguments) {
+        var serializer = LegacyComponentSerializer.legacySection();
+        assertThat(server.dispatchCommand(player, "world info" + arguments)).isTrue();
+        List<String> lines = new ArrayList<>();
+        for (var message = player.nextComponentMessage(); message != null; message = player.nextComponentMessage()) {
+            lines.add(serializer.serialize(message));
+        }
+        return lines;
     }
 
     @Test
-    @DisplayName("control: WorldSettings has the twelve flags this test enumerates")
     void twelveFlags() {
         assertThat(flags()).extracting(Field::getName).containsExactlyInAnyOrder(
                 "pvpEnabled", "monstersEnabled", "animalsEnabled", "weatherEnabled", "hidden", "locked",
@@ -118,56 +82,46 @@ class WorldInfoAllFlagsTest {
     }
 
     @Test
-    @DisplayName("turning any one flag on changes the /world info output")
-    void everyFlagIsDisplayed() throws Exception {
+    void everyFlagIsDisplayed(ServerMock server) {
+        List<Field> flags = flags();
+        for (Field flag : flags) {
+            worlds.changeSettings(world.getName(), settings -> flags.forEach(field -> set(field, settings, false)));
+            List<String> off = infoLines(server, "");
+            assertThat(off).isNotEmpty();
+            worlds.changeSettings(world.getName(), settings -> set(flag, settings, true));
+            List<String> on = infoLines(server, "");
+            assertThat(on).as("/world info with only %s on", flag.getName()).hasSameSizeAs(off).isNotEqualTo(off);
+        }
+    }
+
+    @Test
+    void difficultyIsDisplayed(ServerMock server) {
+        world.setDifficulty(Difficulty.HARD);
+        assertThat(infoLines(server, "")).contains("§7Difficulty: §fHARD");
+    }
+
+    @Test
+    void everyFlagCanBeSet(ServerMock server) throws IllegalAccessException {
         for (Field flag : flags()) {
-            setAll(false);
-            List<String> off = infoLines();
-            flag.setBoolean(settings, true);
-            List<String> on = infoLines();
-            assertThat(on).as("/world info with only %s on", flag.getName()).isNotEqualTo(off);
+            String command = "world set " + world.getName() + " " + option(flag);
+            assertThat(server.dispatchCommand(player, command + " true")).isTrue();
+            assertThat(flag.getBoolean(worlds.getOrCreateSettings(world.getName())))
+                    .as("set %s true", option(flag)).isTrue();
+            assertThat(server.dispatchCommand(player, command + " false")).isTrue();
+            assertThat(flag.getBoolean(worlds.getOrCreateSettings(world.getName())))
+                    .as("set %s false", option(flag)).isFalse();
         }
     }
 
     @Test
-    @DisplayName("/world info shows the world's difficulty, so /world difficulty can be read back")
-    void difficultyIsDisplayed() {
-        when(world.getDifficulty()).thenReturn(org.bukkit.Difficulty.HARD);
-        assertThat(infoLines()).contains("§7Difficulty: §fHARD");
-    }
+    void infoOfANamedWorld(ServerMock server) {
+        WorldMock other = server.addSimpleWorld("other");
+        other.setEnvironment(World.Environment.NETHER);
+        assertThat(infoLines(server, " other")).contains("§7Name: §fother", "§7Environment: §fNETHER");
 
-    @Test
-    @DisplayName("/world set accepts every flag by name, on and off")
-    void everyFlagCanBeSet() throws Exception {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
-            for (Field flag : flags()) {
-                command.setWorldOption(player, "world", option(flag), "true");
-                assertThat(flag.getBoolean(settings)).as("set %s true", option(flag)).isTrue();
-                command.setWorldOption(player, "world", option(flag), "false");
-                assertThat(flag.getBoolean(settings)).as("set %s false", option(flag)).isFalse();
-            }
-        }
-    }
-
-    @Test
-    @DisplayName("/world info <world> shows the named world, and names a world that is not loaded")
-    void infoOfANamedWorld() throws Exception {
-        Method named = WorldCommand.class.getMethod("worldInfo", Player.class, String.class);
-        World other = mock(World.class);
-        when(other.getName()).thenReturn("other");
-        when(other.getEnvironment()).thenReturn(World.Environment.NETHER);
-        when(other.getPlayers()).thenReturn(Collections.emptyList());
-        WorldSettings otherSettings = UltiWorldsTestHelper.createSampleWorldSettings("other");
-        when(worldService.getOrCreateSettings("other")).thenReturn(otherSettings);
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld("other")).thenReturn(other);
-            named.invoke(command, player, "other");
-            verify(player).sendMessage("§7Name: §fother");
-            verify(player).sendMessage("§7Environment: §fNETHER");
-
-            named.invoke(command, player, "missing");
-            verify(player).sendMessage(CatalogueText.text("en", "world.not_found").replace("{WORLD}", "missing"));
-        }
+        assertThat(server.dispatchCommand(player, "worlds info missing")).isTrue();
+        new MessageAssertions(messages).assertMessage(player, messages.key("worlds.world.not_found"),
+                Arg.string("world", "missing"));
+        assertThat(player.nextComponentMessage()).isNull();
     }
 }

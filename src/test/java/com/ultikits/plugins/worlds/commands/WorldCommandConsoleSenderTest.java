@@ -1,48 +1,44 @@
 package com.ultikits.plugins.worlds.commands;
 
-import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
+import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.config.WorldConfig;
+import com.ultikits.plugins.worlds.service.DeleteConfirmationWindow;
 import com.ultikits.plugins.worlds.service.WorldService;
+import com.ultikits.plugins.worlds.testsupport.DeleteTestStorage;
 import com.ultikits.ultitools.UltiTools;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.abstracts.command.CommandKeys;
 import com.ultikits.ultitools.abstracts.command.validation.CmdTargetComposition;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandSender;
-import org.bukkit.command.ConsoleCommandSender;
-import org.bukkit.entity.Player;
+import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.mockito.ArgumentCaptor;
-import org.mockito.MockedStatic;
-import org.mockito.invocation.Invocation;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
 
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atLeast;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.mockingDetails;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * {@code UltiKits/UltiWorlds#19}, console half: {@code /world} now admits the server console at
@@ -61,10 +57,8 @@ import static org.mockito.Mockito.when;
  * @version 2.0.0
  */
 @DisplayName("/world sender restriction: console reaches delete and nothing else (UltiWorlds#19)")
+@UltiToolsTest(UltiWorlds.class)
 class WorldCommandConsoleSenderTest {
-
-    /** The framework's in-game-only refusal key (SenderTypeValidator). */
-    private static final String PLAYER_ONLY = "只有游戏内可以执行这个指令！";
 
     /** mapping format -> an argument vector that matches it. {@code delete} is the one console mapping. */
     private static final Map<String, String[]> OTHER_TWENTY = new TreeMap<>();
@@ -93,60 +87,32 @@ class WorldCommandConsoleSenderTest {
         OTHER_TWENTY.put("help", new String[]{"help"});
     }
 
-    private UltiToolsPlugin plugin;
-    private WorldService worldService;
-    private UltiTools ultiTools;
-    private Command bukkitCommand;
+    @Autowired
+    private Messages messages;
+    @Autowired
+    private WorldService worlds;
+    @Autowired
+    private WorldConfig config;
+    @TempDir
+    private Path temporary;
+    private DeleteTestStorage storage;
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiWorldsTestHelper.setUp();
-        plugin = UltiWorldsTestHelper.getMockPlugin();
-        worldService = mock(WorldService.class);
-        WorldConfig config = UltiWorldsTestHelper.createDefaultConfig();
-        when(worldService.getConfig()).thenReturn(config);
-        ultiTools = mock(UltiTools.class);
-        when(ultiTools.i18n(anyString())).thenAnswer(inv -> inv.getArgument(0));
-        bukkitCommand = mock(Command.class);
-        when(bukkitCommand.getName()).thenReturn("world");
+    void setUp(ServerMock server) throws Exception {
+        UltiTools.getInstance().getConfig().set("language", "en");
+        storage = new DeleteTestStorage(server, worlds, config, temporary);
+        storage.mount(DeleteTestStorage.MAIN);
     }
 
     @AfterEach
     void tearDown() throws Exception {
-        UltiWorldsTestHelper.tearDown();
+        if (storage != null) {
+            storage.close();
+        }
     }
 
     static Stream<Arguments> otherTwenty() {
         return OTHER_TWENTY.entrySet().stream().map(e -> Arguments.of(e.getKey(), e.getValue()));
-    }
-
-    private WorldCommand newCommand() throws Exception {
-        WorldCommand command = spy(new WorldCommand());
-        UltiWorldsTestHelper.setField(command, "worldService", worldService);
-        UltiWorldsTestHelper.setField(command, "plugin", plugin);
-        return command;
-    }
-
-    private static ConsoleCommandSender console() {
-        ConsoleCommandSender console = mock(ConsoleCommandSender.class);
-        when(console.hasPermission(anyString())).thenReturn(true);
-        when(console.isOp()).thenReturn(true);
-        when(console.getName()).thenReturn("CONSOLE");
-        return console;
-    }
-
-    private static List<String> messagesTo(CommandSender sender) {
-        ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
-        verify(sender, atLeast(0)).sendMessage(sent.capture());
-        return sent.getAllValues();
-    }
-
-    private static List<String> invokedMethodNames(Object mock) {
-        List<String> names = new ArrayList<>();
-        for (Invocation invocation : mockingDetails(mock).getInvocations()) {
-            names.add(invocation.getMethod().getName());
-        }
-        return names;
     }
 
     @Test
@@ -155,10 +121,11 @@ class WorldCommandConsoleSenderTest {
         List<String> formats = Arrays.stream(WorldCommand.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(CmdMapping.class))
                 .map(m -> m.getAnnotation(CmdMapping.class).format())
-                .filter(f -> !"delete <name>".equals(f))
+                .filter(format -> !"delete <name>".equals(format))
                 .sorted()
                 .collect(Collectors.toList());
-        assertThat(formats).hasSize(21).containsExactlyElementsOf(OTHER_TWENTY.keySet());
+        assertThat(formats).hasSize(20).containsExactlyElementsOf(OTHER_TWENTY.keySet().stream()
+                .filter(format -> !"help".equals(format)).toList());
     }
 
     @Test
@@ -184,62 +151,70 @@ class WorldCommandConsoleSenderTest {
 
     @ParameterizedTest(name = "console: /world {0}")
     @MethodSource("otherTwenty")
-    @DisplayName("the console is refused by every mapping except delete and touches no service")
-    void consoleIsRefusedByEveryOtherMapping(String format, String[] args) throws Exception {
-        try (MockedStatic<UltiTools> utStatic = mockStatic(UltiTools.class)) {
-            utStatic.when(UltiTools::getInstance).thenReturn(ultiTools);
-            WorldCommand command = newCommand();
-            ConsoleCommandSender console = console();
-
-            command.onCommand(console, bukkitCommand, "world", args);
-
-            List<String> sent = messagesTo(console);
-            assertThat(mockingDetails(worldService).getInvocations()).as("service calls").isEmpty();
-            assertThat(invokedMethodNames(command)).doesNotContain("executeCommand");
-            if ("help".equals(format)) {
-                // The literal "help" argument never reaches method matching: the framework answers
-                // it with handleHelp after its sender gate, and that gate reads the class-level
-                // target, which now admits the console. So the console is answered with the one
-                // line it can use, and never with the player help.
-                assertThat(sent).containsExactly("help.header", "help.delete_console");
-            } else {
-                assertThat(sent).containsExactly(PLAYER_ONLY);
-            }
+    @DisplayName("the console receives the framework refusal or delete-only help")
+    void consoleIsRefusedByEveryOtherMapping(String format, String[] args, ServerMock server) {
+        var console = new RecordingConsole();
+        assertThat(server.dispatchCommand(console, command(args))).isTrue();
+        if ("help".equals(format)) {
+            assertThat(console.lines).containsExactly(
+                    messages.render(messages.key("worlds.help.header"), console),
+                    messages.render(messages.key("worlds.help.delete_console"), console,
+                            Arg.string("seconds", String.valueOf(DeleteConfirmationWindow.WINDOW_SECONDS))));
+        } else if (format.isEmpty()) {
+            assertThat(console.lines).containsExactly(messages.render(CommandKeys.PLAYER_ONLY, console));
+        } else {
+            assertThat(console.lines).containsExactly(Component.text("Incorrect argument for command"));
         }
+        assertThat(server.getWorlds()).extracting(org.bukkit.World::getName).doesNotContain("scratchw");
+        assertThat(storage.path("scratchw")).doesNotExist();
     }
 
     @ParameterizedTest(name = "player: /world {0}")
     @MethodSource("otherTwenty")
     @DisplayName("control: a player with the same arguments is not refused by the sender gate")
-    void aPlayerIsStillAdmittedByEveryOtherMapping(String format, String[] args) throws Exception {
-        try (MockedStatic<UltiTools> utStatic = mockStatic(UltiTools.class)) {
-            utStatic.when(UltiTools::getInstance).thenReturn(ultiTools);
-            WorldCommand command = newCommand();
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.onCommand(player, bukkitCommand, "world", args);
-
-            assertThat(messagesTo(player)).doesNotContain(PLAYER_ONLY);
-            if ("help".equals(format)) {
-                assertThat(messagesTo(player)).contains("help.header", "help.delete").doesNotContain("help.delete_console");
-            } else {
-                assertThat(invokedMethodNames(command)).contains("executeCommand");
-            }
+    void aPlayerIsStillAdmittedByEveryOtherMapping(String format, String[] args, ServerMock server) {
+        var player = server.addPlayer();
+        player.setOp(true);
+        assertThat(server.dispatchCommand(player, command(args))).isTrue();
+        List<Component> sent = new ArrayList<>();
+        for (Component line; (line = player.nextComponentMessage()) != null; ) {
+            sent.add(line);
+        }
+        assertThat(sent).doesNotContain(messages.render(CommandKeys.PLAYER_ONLY, player),
+                messages.render(CommandKeys.EXECUTION_FAILED, player));
+        if ("help".equals(format)) {
+            assertThat(sent).contains(messages.render(messages.key("worlds.help.header"), player),
+                            messages.render(messages.key("worlds.help.delete"), player))
+                    .doesNotContain(messages.render(messages.key("worlds.help.delete_console"), player));
+        } else if (format.isEmpty()) {
+            new TestTime(server).advanceTicks(1);
+            assertThat(player.getOpenInventory().getTopInventory()).isNotNull();
+            assertThat(player.getOpenInventory().getTopInventory().getSize()).isEqualTo(54);
+        } else {
+            assertThat(!sent.isEmpty() || player.isConversing())
+                    .as("the player command produced a reply or conversation").isTrue();
         }
     }
 
     @Test
     @DisplayName("positive control: the console's /world delete passes the sender gate and reaches the command")
-    void theConsoleReachesDelete() throws Exception {
-        try (MockedStatic<UltiTools> utStatic = mockStatic(UltiTools.class)) {
-            utStatic.when(UltiTools::getInstance).thenReturn(ultiTools);
-            WorldCommand command = newCommand();
-            ConsoleCommandSender console = console();
+    void theConsoleReachesDelete(ServerMock server) {
+        var console = new RecordingConsole();
+        assertThat(server.dispatchCommand(console, "world delete scratchw")).isTrue();
+        assertThat(console.lines).containsExactly(messages.render(messages.key("worlds.world.storage_unverified"),
+                console, Arg.string("world", "scratchw")));
+    }
 
-            command.onCommand(console, bukkitCommand, "world", new String[]{"delete", "scratchw"});
+    private static String command(String[] args) {
+        return args.length == 0 ? "world" : "world " + String.join(" ", args);
+    }
 
-            assertThat(messagesTo(console)).doesNotContain(PLAYER_ONLY);
-            assertThat(invokedMethodNames(command)).contains("executeCommand");
+    private static final class RecordingConsole extends ConsoleCommandSenderMock {
+        private final List<Component> lines = new ArrayList<>();
+
+        @Override
+        public void sendMessage(Component message) {
+            lines.add(message);
         }
     }
 }

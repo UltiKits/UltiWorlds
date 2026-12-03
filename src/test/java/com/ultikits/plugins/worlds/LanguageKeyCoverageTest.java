@@ -23,15 +23,8 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Guard test for a real-server finding (UltiWorlds PR #16): every {@code i18n("literal.key")}
- * call site under {@code src/main/java} must resolve to an actual message in both language files.
- * Before this fix, {@code src/main/resources/lang/en.yml} and {@code zh.yml} had no {@code
- * world:} section and no {@code help:} section at all, so roughly fifty keys the command class
- * calls resolved to nothing and reached the player as raw dotted keys.
- *
- * <p>Every call site in this module passes a string literal directly to {@code i18n(...)} (checked
- * by reading every caller); none builds a key by concatenation, so a plain regex scan over the
- * source tree is exhaustive and does not need to model string-building.
+ * Checks literal Messages keys in both packaged languages. The AST-based catalogue test covers
+ * dynamic keys, annotation keys and argument parity separately.
  *
  * @author wisdomme
  * @version 2.0.0
@@ -40,24 +33,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LanguageKeyCoverageTest {
 
     private static final Path SOURCE_ROOT = Paths.get("src", "main", "java");
-    private static final Pattern I18N_CALL = Pattern.compile("i18n\\(\"([^\"]+)\"\\)");
+    private static final Pattern MESSAGE_CALL = Pattern.compile("messages\\.key\\(\"([^\"]+)\"\\)");
 
     @Test
-    @DisplayName("Every i18n key referenced from src/main/java resolves in lang/en.yml")
+    @DisplayName("Every literal Messages key resolves in messages/en.yml")
     void everyReferencedKeyResolvesInEnglish() throws IOException {
-        assertAllReferencedKeysResolveIn("lang/en.yml");
+        assertAllReferencedKeysResolveIn("messages/en.yml");
     }
 
     @Test
-    @DisplayName("Every i18n key referenced from src/main/java resolves in lang/zh.yml")
+    @DisplayName("Every literal Messages key resolves in messages/zh.yml")
     void everyReferencedKeyResolvesInChinese() throws IOException {
-        assertAllReferencedKeysResolveIn("lang/zh.yml");
+        assertAllReferencedKeysResolveIn("messages/zh.yml");
     }
 
     private void assertAllReferencedKeysResolveIn(String resourceName) throws IOException {
         Set<String> referencedKeys = collectReferencedKeys();
         assertThat(referencedKeys)
-                .as("i18n(\"...\") call sites found under " + SOURCE_ROOT)
+                .as("messages.key(\"...\") call sites found under " + SOURCE_ROOT)
                 .isNotEmpty();
 
         Map<String, Object> resolvedKeys = loadFlattenedLangFile(resourceName);
@@ -70,17 +63,10 @@ class LanguageKeyCoverageTest {
         }
 
         assertThat(missing)
-                .as("keys called via i18n(...) in src/main/java but absent from " + resourceName)
+                .as("keys called via messages.key(...) in src/main/java but absent from " + resourceName)
                 .isEmpty();
     }
 
-    /**
-     * Enumerates every {@code i18n("literal.key")} call in {@code src/main/java}, across every
-     * class that carries its own private {@code i18n(String)} wrapper delegating to the plugin
-     * (WorldCommand, WorldCreateConversation, WorldListPage, WorldDeleteConfirmPage) as well as
-     * WorldService, WorldListener and UltiWorlds, which call the framework's {@code i18n(String)}
-     * directly.
-     */
     private Set<String> collectReferencedKeys() throws IOException {
         Set<String> keys = new LinkedHashSet<>();
         try (Stream<Path> paths = Files.walk(SOURCE_ROOT)) {
@@ -88,7 +74,7 @@ class LanguageKeyCoverageTest {
                     .forEach(path -> {
                         try {
                             String content = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
-                            Matcher matcher = I18N_CALL.matcher(content);
+                            Matcher matcher = MESSAGE_CALL.matcher(content);
                             while (matcher.find()) {
                                 keys.add(matcher.group(1));
                             }

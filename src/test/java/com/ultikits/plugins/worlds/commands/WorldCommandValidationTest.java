@@ -1,289 +1,157 @@
 package com.ultikits.plugins.worlds.commands;
 
-import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
+import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
-import com.ultikits.plugins.worlds.gui.DeleteConfirmPageDriver;
-import com.ultikits.plugins.worlds.gui.WorldDeleteConfirmPage;
 import com.ultikits.plugins.worlds.service.WorldService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-
-import org.bukkit.Bukkit;
-import org.bukkit.World;
-import org.bukkit.entity.Player;
-import org.junit.jupiter.api.*;
+import com.ultikits.plugins.worlds.testsupport.DeleteTestStorage;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedConstruction;
-import org.mockito.MockedStatic;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.nio.file.Path;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * Validation-parity tests for the four {@code /world} subcommands that did not check the name they
- * were given the way the module's other nine handlers already do: {@code delete} and the three
- * {@code postcmd} handlers.
- * <p>
- * Deliberately flat (no {@code @Nested} groups): Surefire reports one "Tests run" summary line per
- * nested class, and this module's own gate reads the first such line in the log to confirm total
- * coverage — a flat class keeps that line accurate for the whole class.
- *
- * @author wisdomme
- * @version 2.0.0
- */
-@DisplayName("WorldCommand Validation Tests")
+@UltiToolsTest(UltiWorlds.class)
 class WorldCommandValidationTest {
+    private static final String WORLD = "validation_world";
 
+    @Autowired
+    private UltiWorlds module;
+    @Autowired
+    private WorldService worlds;
+    @Autowired
+    private WorldConfig config;
+    @Autowired
     private WorldCommand command;
-    private WorldService mockWorldService;
-    private WorldConfig mockConfig;
-    private UltiToolsPlugin mockPlugin;
+    @Autowired
+    private Messages messages;
+    @TempDir
+    private Path temporary;
+
+    private ServerMock server;
+    private PlayerMock player;
+    private DeleteTestStorage storage;
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiWorldsTestHelper.setUp();
-        mockPlugin = UltiWorldsTestHelper.getMockPlugin();
-
-        command = new WorldCommand();
-        mockWorldService = mock(WorldService.class);
-        mockConfig = UltiWorldsTestHelper.createDefaultConfig();
-
-        UltiWorldsTestHelper.setField(command, "worldService", mockWorldService);
-        UltiWorldsTestHelper.setField(command, "plugin", mockPlugin);
-
-        when(mockWorldService.getConfig()).thenReturn(mockConfig);
-        UltiWorldsTestHelper.applyChangesToHeldSettings(mockWorldService);
+    void setUp(ServerMock server) throws Exception {
+        this.server = server;
+        UltiTools.getInstance().getConfig().set("language", "en");
+        storage = new DeleteTestStorage(server, worlds, config, temporary);
+        storage.mount(WORLD);
+        player = server.addPlayer();
+        player.setOp(true);
     }
 
     @AfterEach
     void tearDown() throws Exception {
-        UltiWorldsTestHelper.tearDown();
-    }
-
-    @org.junit.jupiter.api.io.TempDir
-    java.nio.file.Path tempDir;
-
-    private java.io.File emptyContainer() {
-        return tempDir.toFile();
-    }
-
-    @Test
-    @DisplayName("deleteRejectsANameThatIsNeitherLoadedNorOnDisk")
-    void deleteRejectsANameThatIsNeitherLoadedNorOnDisk() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld("ghost_world")).thenReturn(null);
-            bukkit.when(Bukkit::getWorldContainer)
-                    .thenReturn(new java.io.File(System.getProperty("java.io.tmpdir")));
-
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.deleteWorld(player, "ghost_world");
-
-            verify(mockWorldService, never()).deleteWorld(anyString());
-            verify(player).sendMessage(anyString());
-        }
-    }
-
-    @ParameterizedTest(name = "deleteRejectsANameOutsideTheLegalNameForm[{0}]")
-    @ValueSource(strings = {"world/evil", "world.bad"})
-    @DisplayName("deleteRejectsANameOutsideTheLegalNameForm")
-    void deleteRejectsANameOutsideTheLegalNameForm(String illegalName) {
-        // The guard asks the world container whether an entry exists; MockBukkit does not implement
-        // it, so without this stub the case aborted there and was reported as skipped
-        // (UltiKits/UltiWorlds#33, #35). An empty container: nothing by this name exists.
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld(anyString())).thenReturn(null);
-            bukkit.when(Bukkit::getWorldContainer).thenReturn(emptyContainer());
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.deleteWorld(player, illegalName);
-
-            verify(mockWorldService, never()).deleteWorld(anyString());
-            verify(player).sendMessage(anyString());
-        }
-    }
-
-    @ParameterizedTest(name = "deleteRejectsAnEmptyOrBlankName[{0}]")
-    @ValueSource(strings = {"", "   "})
-    @DisplayName("deleteRejectsAnEmptyOrBlankName")
-    void deleteRejectsAnEmptyOrBlankName(String blankName) {
-        // The guard asks the world container whether an entry exists; MockBukkit does not implement
-        // it, so without this stub the case aborted there and was reported as skipped
-        // (UltiKits/UltiWorlds#33, #35). An empty container: nothing by this name exists.
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld(anyString())).thenReturn(null);
-            bukkit.when(Bukkit::getWorldContainer).thenReturn(emptyContainer());
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.deleteWorld(player, blankName);
-
-            verify(mockWorldService, never()).deleteWorld(anyString());
-            verify(player).sendMessage(anyString());
+        if (storage != null) {
+            storage.close();
         }
     }
 
     @Test
-    @DisplayName("postCommandAddRejectsANameThatIsNotALoadedWorld")
-    void postCommandAddRejectsANameThatIsNotALoadedWorld() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld("ghost_world")).thenReturn(null);
+    void deleteRejectsAnUnrecordedWorld() {
+        dispatch("delete ghost_world");
+        assertReply("worlds.world.storage_unverified", Arg.string("world", "ghost_world"));
+        assertThat(player.getOpenInventory().getTopInventory()).isNull();
+    }
 
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+    @ParameterizedTest
+    @ValueSource(strings = {"world/evil", "world\\evil", ".", "..", "", "   "})
+    void deleteRejectsAnUnsafeName(String name) {
+        var inventory = player.getOpenInventory().getTopInventory();
+        command.deleteWorld(player, name);
+        new TestTime(server).advanceTicks(1);
+        assertReply(name.isBlank() && !name.isEmpty() ? "worlds.world.storage_unverified" : "worlds.world.not_found",
+                Arg.string("world", name));
+        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
+        assertThat(storage.path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
+    }
 
-            command.addPostCmd(player, "ghost_world", new String[]{"say", "hello"});
+    @ParameterizedTest
+    @ValueSource(strings = {"add say hi", "list", "clear"})
+    void postCommandsRejectUnknownWorldsWithoutCreatingRows(String arguments) {
+        var settings = module.getDataOperator(WorldSettings.class);
+        var namesBefore = settings.getAll().stream().map(WorldSettings::getWorldName).toList();
 
-            verify(mockWorldService, never()).getOrCreateSettings(anyString());
-            verify(player).sendMessage(anyString());
-        }
+        dispatch("postcmd ghost_world " + arguments);
+
+        assertReply("worlds.world.not_found", Arg.string("world", "ghost_world"));
+        assertThat(settings.getAll()).extracting(WorldSettings::getWorldName)
+                .containsExactlyInAnyOrderElementsOf(namesBefore);
     }
 
     @Test
-    @DisplayName("postCommandAddDoesNotPersistSettingsForARejectedName")
-    void postCommandAddDoesNotPersistSettingsForARejectedName() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld("ghost_world")).thenReturn(null);
+    void loadedWorldIsAcceptedByAllPostCommandOperations() {
+        worlds.changeSettings(WORLD, settings -> settings.setPostTeleportCommands(null));
 
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+        dispatch("postcmd " + WORLD + " add say hi");
+        assertReply("worlds.success.post_cmd_added", Arg.string("world", WORLD));
+        assertThat(worlds.getOrCreateSettings(WORLD).getPostTeleportCommands()).isEqualTo("say hi");
 
-            command.addPostCmd(player, "ghost_world", new String[]{"say", "hello"});
+        dispatch("postcmd " + WORLD + " list");
+        assertMessage("worlds.success.post_cmd_list_header", Arg.string("world", WORLD));
+        assertReply("worlds.success.post_cmd_list_item", Arg.string("command", "say hi"));
 
-            // The persistence-catching assertion: a check placed one line too late (after the
-            // settings lookup) would still have called getOrCreateSettings/changeSettings here.
-            verify(mockWorldService, never()).getOrCreateSettings(anyString());
-            verify(mockWorldService, never()).changeSettings(anyString(), any());
-        }
+        dispatch("postcmd " + WORLD + " clear");
+        assertReply("worlds.success.post_cmd_cleared", Arg.string("world", WORLD));
+        assertThat(worlds.getOrCreateSettings(WORLD).getPostTeleportCommands()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"on,true", "off,false"})
+    void recognizedBooleanTokensUpdateBothStoredAndLivePvp(String token, boolean expected) {
+        worlds.changeSettings(WORLD, settings -> settings.setPvpEnabled(!expected));
+        var world = server.getWorld(WORLD);
+        world.setPVP(!expected);
+
+        dispatch("set " + WORLD + " pvp " + token);
+
+        assertReply("worlds.world.set.success", Arg.string("option", "pvp"), Arg.string("value", token),
+                Arg.string("world", WORLD));
+        assertThat(worlds.getOrCreateSettings(WORLD).isPvpEnabled()).isEqualTo(expected);
+        assertThat(world.getPVP()).isEqualTo(expected);
     }
 
     @Test
-    @DisplayName("postCommandListRejectsANameThatIsNotALoadedWorld")
-    void postCommandListRejectsANameThatIsNotALoadedWorld() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld("ghost_world")).thenReturn(null);
+    void invalidBooleanTokenLeavesStoredAndLivePvpUntouched() {
+        worlds.changeSettings(WORLD, settings -> settings.setPvpEnabled(true));
+        var world = server.getWorld(WORLD);
+        world.setPVP(true);
 
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+        dispatch("set " + WORLD + " pvp maybe");
 
-            command.listPostCmd(player, "ghost_world");
-
-            verify(mockWorldService, never()).getOrCreateSettings(anyString());
-            verify(player).sendMessage(anyString());
-        }
+        assertReply("worlds.error.invalid_value");
+        assertThat(worlds.getOrCreateSettings(WORLD).isPvpEnabled()).isTrue();
+        assertThat(world.getPVP()).isTrue();
     }
 
-    @Test
-    @DisplayName("postCommandClearRejectsANameThatIsNotALoadedWorld")
-    void postCommandClearRejectsANameThatIsNotALoadedWorld() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            bukkit.when(() -> Bukkit.getWorld("ghost_world")).thenReturn(null);
-
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.clearPostCmd(player, "ghost_world");
-
-            verify(mockWorldService, never()).getOrCreateSettings(anyString());
-            verify(player).sendMessage(anyString());
-        }
+    private void dispatch(String arguments) {
+        assertThat(server.dispatchCommand(player, "world " + arguments)).isTrue();
+        new TestTime(server).advanceTicks(1);
     }
 
-    @Test
-    @DisplayName("aLoadedWorldIsStillAccepted")
-    void aLoadedWorldIsStillAccepted() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            World world = mock(World.class);
-            bukkit.when(() -> Bukkit.getWorld("live_world")).thenReturn(world);
-            when(world.getName()).thenReturn("live_world");
-            when(mockConfig.getDefaultWorld()).thenReturn("other_world");
-            when(mockWorldService.deleteWorld("live_world")).thenReturn(true);
-
-            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("live_world");
-            when(mockWorldService.getOrCreateSettings("live_world")).thenReturn(settings);
-
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            // Since UltiKits/UltiWorlds#19 an accepted name opens the confirmation page rather than
-            // deleting on the spot; "accepted" is therefore "a page was opened for it".
-            List<List<Object>> opened = new ArrayList<>();
-            try (MockedConstruction<WorldDeleteConfirmPage> pages = DeleteConfirmPageDriver.intercept(opened)) {
-                command.deleteWorld(player, "live_world");
-            }
-            assertThat(opened).hasSize(1);
-            assertThat(opened.get(0).get(2)).isEqualTo("live_world");
-
-            command.addPostCmd(player, "live_world", new String[]{"say", "hi"});
-            command.listPostCmd(player, "live_world");
-            command.clearPostCmd(player, "live_world");
-
-            verify(mockWorldService, atLeast(3)).getOrCreateSettings("live_world");
-        }
+    private void assertReply(String key, Arg... args) {
+        assertMessage(key, args);
+        assertThat(player.nextComponentMessage()).isNull();
     }
 
-    @Test
-    @DisplayName("aRecognisedTrueTokenSetsTheOptionOn")
-    void aRecognisedTrueTokenSetsTheOptionOn() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            World world = mock(World.class);
-            bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
-            when(world.getName()).thenReturn("world");
-
-            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
-            settings.setPvpEnabled(false);
-            when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
-
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.setWorldOption(player, "world", "pvp", "on");
-
-            assertThat(settings.isPvpEnabled()).isTrue();
-            verify(mockWorldService).changeSettings(eq("world"), any());
-        }
-    }
-
-    @Test
-    @DisplayName("aRecognisedFalseTokenSetsTheOptionOff")
-    void aRecognisedFalseTokenSetsTheOptionOff() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            World world = mock(World.class);
-            bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
-            when(world.getName()).thenReturn("world");
-
-            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
-            settings.setPvpEnabled(true);
-            when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
-
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.setWorldOption(player, "world", "pvp", "off");
-
-            assertThat(settings.isPvpEnabled()).isFalse();
-            verify(mockWorldService).changeSettings(eq("world"), any());
-        }
-    }
-
-    @Test
-    @DisplayName("anUnrecognisedValueIsRefused")
-    void anUnrecognisedValueIsRefused() {
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            World world = mock(World.class);
-            bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
-            when(world.getName()).thenReturn("world");
-
-            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
-            settings.setPvpEnabled(true);
-            when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
-
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-            command.setWorldOption(player, "world", "pvp", "maybe");
-
-            // Neither direction: the stored option is untouched and no success is reported.
-            assertThat(settings.isPvpEnabled()).isTrue();
-            verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
-        }
+    private void assertMessage(String key, Arg... args) {
+        new MessageAssertions(messages).assertMessage(player, messages.key(key), args);
     }
 }

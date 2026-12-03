@@ -103,10 +103,11 @@ class WorldCommandSettingsNameCaseTest {
         UltiWorldsTestHelper.setField(worldService, "config", mockConfig);
         UltiWorldsTestHelper.setField(worldService, "dataOperator", mockDataOperator);
         UltiWorldsTestHelper.setField(worldService, "plugin", mockPlugin);
+        UltiWorldsTestHelper.setField(worldService, "messages", UltiWorldsTestHelper.messages());
 
         command = new WorldCommand();
         UltiWorldsTestHelper.setField(command, "worldService", worldService);
-        UltiWorldsTestHelper.setField(command, "plugin", mockPlugin);
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
 
         world = mock(World.class);
         when(world.getName()).thenReturn(SERVER_NAME);
@@ -249,8 +250,10 @@ class WorldCommandSettingsNameCaseTest {
             command.listPostCmd(admin, TYPED_NAME);
         }
 
-        verify(admin).sendMessage("success.post_cmd_list_item");
-        verify(admin, never()).sendMessage("success.post_cmd_empty");
+        var messages = UltiWorldsTestHelper.messages();
+        verify(admin).sendMessage(messages.render(messages.key("worlds.success.post_cmd_list_item"), admin,
+                com.ultikits.ultitools.text.Arg.string("command", "say hello")));
+        verify(admin, never()).sendMessage(messages.render(messages.key("worlds.success.post_cmd_empty"), admin));
         assertNothingStoredUnderTheTypedName();
     }
 
@@ -270,25 +273,4 @@ class WorldCommandSettingsNameCaseTest {
         assertNothingStoredUnderTheTypedName();
     }
 
-    @Test
-    @DisplayName("/world delete removes the row the listeners read, not a row under the typed name")
-    void deleteRemovesTheServersRow() throws IOException {
-        row(SERVER_NAME);
-        File container = Files.createTempDirectory("p17wfu46").toFile();
-        try (MockedStatic<Bukkit> bukkit = serverWithTheWorld()) {
-            bukkit.when(Bukkit::getWorldContainer).thenReturn(container);
-            bukkit.when(() -> Bukkit.unloadWorld(any(World.class), any(Boolean.class))).thenReturn(true);
-            when(mockConfig.getDefaultWorld()).thenReturn("lobby");
-            when(mockConfig.getProtectedWorlds()).thenReturn(Collections.<String>emptyList());
-            World lobby = mock(World.class);
-            when(lobby.getSpawnLocation()).thenReturn(mock(org.bukkit.Location.class));
-            bukkit.when(() -> Bukkit.getWorld("lobby")).thenReturn(lobby);
-
-            worldService.deleteWorld(TYPED_NAME);
-        } finally {
-            container.delete();
-        }
-
-        assertThat(rows).doesNotContainKey(SERVER_NAME);
-    }
 }

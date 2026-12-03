@@ -62,10 +62,11 @@ class WorldSettingsJsonStorageTest {
         DataOperator<WorldSettings> table = new SimpleJsonDataOperator<>(dir.toString(), WorldSettings.class);
         WorldService service = new WorldService();
         UltiWorldsTestHelper.setField(service, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(service, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(service, "config", UltiWorldsTestHelper.createDefaultConfig());
         UltiWorldsTestHelper.setField(service, "dataOperator", table);
         WorldCommand command = new WorldCommand();
-        UltiWorldsTestHelper.setField(command, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(command, "worldService", service);
 
         Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());

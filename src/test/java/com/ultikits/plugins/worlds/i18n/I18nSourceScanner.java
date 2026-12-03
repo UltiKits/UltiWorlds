@@ -173,7 +173,8 @@ final class I18nSourceScanner {
          * {@code plugin.i18n(suggest)} as the hint. Found by {@link #scanCompiledSuggestValues}, never
          * by the parser.
          */
-        SUGGEST_HINT
+        SUGGEST_HINT,
+        CONFIG_COMMENT
     }
 
     /** One place a key reaches the framework's catalogue lookup. */
@@ -537,7 +538,9 @@ final class I18nSourceScanner {
         @Override
         public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
             String name = simpleName(node.getMethodSelect());
-            if (name != null && KEY_METHODS.contains(name)) {
+            if (name != null && (KEY_METHODS.contains(name)
+                    || ("key".equals(name) && node.getMethodSelect() instanceof MemberSelectTree select
+                    && "messages".equals(simpleName(select.getExpression()))))) {
                 List<? extends ExpressionTree> args = node.getArguments();
                 if (args.size() == 1 || args.size() == 2) {
                     ExpressionTree key = args.get(args.size() - 1);
@@ -577,6 +580,13 @@ final class I18nSourceScanner {
                         addSite(SiteKind.COMMAND_DESCRIPTION, line(a), value, false);
                     }
                 } else if ("ConfigEntry".equals(type) && "comment".equals(element)) {
+                    if (value instanceof LiteralTree literal && literal.getValue() instanceof String comment
+                            && comment.strip().matches("\\{[^{}]+\\}")) {
+                        String token = comment.strip();
+                        keyLiterals.add(value);
+                        out.sites.add(new KeySite(SiteKind.CONFIG_COMMENT, line(a), token.substring(1, token.length() - 1),
+                                value.toString(), false));
+                    }
                     String owner = classNames.peek();
                     final ConfigSite site = new ConfigSite(owner == null || owner.isEmpty() ? null : owner,
                             currentField, node.getAnnotationType().toString(), currentFieldHasFullName);

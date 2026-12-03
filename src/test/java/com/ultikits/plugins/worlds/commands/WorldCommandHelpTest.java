@@ -1,54 +1,35 @@
 package com.ultikits.plugins.worlds.commands;
 
-import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
-
-import org.bukkit.entity.Player;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
+import com.ultikits.plugins.worlds.UltiWorlds;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
+import org.mockbukkit.mockbukkit.ServerMock;
 
-import java.util.UUID;
+import java.util.ArrayList;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-/**
- * {@code /world help} lists every admin subcommand an admin can run, including {@code unprotect} and
- * {@code unblock}, whose help lines the language file carried but no code printed.
- */
-@DisplayName("/world help lists unprotect and unblock for an admin")
+@UltiToolsTest(UltiWorlds.class)
 class WorldCommandHelpTest {
-
-    private WorldCommand command;
-
-    @BeforeEach
-    void setUp() throws Exception {
-        UltiWorldsTestHelper.setUp();
-        command = new WorldCommand();
-        UltiWorldsTestHelper.setField(command, "plugin", UltiWorldsTestHelper.getMockPlugin());
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiWorldsTestHelper.tearDown();
-    }
-
     @Test
-    @DisplayName("an admin sees the unprotect and unblock lines, after block and before difficulty")
-    void adminHelpListsUnprotectAndUnblock() {
-        Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-        when(player.hasPermission("ultiworlds.admin")).thenReturn(true);
+    void adminHelpListsUnprotectAndUnblockBetweenBlockAndDifficulty(ServerMock server) {
+        var player = server.addPlayer();
+        player.setLocale(Locale.US);
+        player.setOp(true);
 
-        command.help(player);
+        assertThat(server.dispatchCommand(player, "world help")).isTrue();
 
-        ArgumentCaptor<String> lines = ArgumentCaptor.forClass(String.class);
-        verify(player, atLeastOnce()).sendMessage(lines.capture());
-        // The helper's i18n answers with the key itself, so each line names the key it printed.
-        assertThat(lines.getAllValues()).containsSubsequence("help.block", "command.help.unprotect",
-                "command.help.unblock", "command.help.difficulty");
+        var labels = new ArrayList<String>();
+        Component line;
+        while ((line = player.nextComponentMessage()) != null) {
+            String text = PlainTextComponentSerializer.plainText().serialize(line);
+            if (text.startsWith("/world ")) {
+                labels.add(text.split(" ")[1]);
+            }
+        }
+        assertThat(labels).containsSubsequence("block", "unprotect", "unblock", "difficulty");
     }
 }

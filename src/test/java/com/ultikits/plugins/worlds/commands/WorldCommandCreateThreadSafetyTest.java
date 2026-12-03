@@ -73,7 +73,7 @@ class WorldCommandCreateThreadSafetyTest {
         WorldConfig mockConfig = UltiWorldsTestHelper.createDefaultConfig();
 
         UltiWorldsTestHelper.setField(command, "worldService", mockWorldService);
-        UltiWorldsTestHelper.setField(command, "plugin", mockPlugin);
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
 
         when(mockWorldService.getConfig()).thenReturn(mockConfig);
 

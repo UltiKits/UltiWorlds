@@ -30,18 +30,18 @@ public class WorldConfig extends AbstractConfigEntity {
     public static final int MAX_TP_COOLDOWN_SECONDS = 300;
 
     @NotEmpty
-    @ConfigEntry(path = "default_world", comment = "Default world name")
+    @ConfigEntry(path = "default_world", comment = "{worlds.config.default_world}")
     private String defaultWorld = "world";
 
-    @ConfigEntry(path = "protected_worlds", comment = "Worlds that cannot be auto-unloaded or deleted")
+    @ConfigEntry(path = "protected_worlds", comment = "{worlds.config.protected_worlds}")
     private List<String> protectedWorlds = Arrays.asList("world", "world_nether", "world_the_end");
 
-    @ConfigEntry(path = "load_worlds_on_start", comment = "Worlds to load automatically on server start")
+    @ConfigEntry(path = "load_worlds_on_start", comment = "{worlds.config.load_worlds_on_start}")
     private List<String> loadWorldsOnStart = Arrays.asList();
 
     // ==================== Auto-Unload Settings ====================
 
-    @ConfigEntry(path = "auto_unload.enabled", comment = "Enable auto-unloading of empty worlds")
+    @ConfigEntry(path = "auto_unload.enabled", comment = "{worlds.config.auto_unload.enabled}")
     private boolean autoUnloadEmptyWorlds = false;
 
     /**
@@ -65,56 +65,56 @@ public class WorldConfig extends AbstractConfigEntity {
      * literal stays untouched as an operator comment and never follows the catalogue (issue #60).
      */
     @ConfigEntry(path = "auto_unload.check_interval",
-            comment = "Check interval in seconds (1 to 107374182; at least 10 recommended)",
+            comment = "{worlds.config.auto_unload.check_interval}",
             previousComments = {"Check interval in seconds"})
     private int emptyWorldCheckInterval = 60;
 
     @Range(min = 60, max = 86400)
-    @ConfigEntry(path = "auto_unload.unload_after", comment = "Unload world after being empty for this many seconds")
+    @ConfigEntry(path = "auto_unload.unload_after", comment = "{worlds.config.auto_unload.unload_after}")
     private int emptyWorldUnloadAfter = 300;
     
     // ==================== Teleport Settings ====================
 
-    @ConfigEntry(path = "tp_to_world.enabled", comment = "Allow players to teleport between worlds")
+    @ConfigEntry(path = "tp_to_world.enabled", comment = "{worlds.config.tp_to_world.enabled}")
     private boolean tpToWorldEnabled = true;
 
-    @ConfigEntry(path = "tp_to_world.permission_per_world", comment = "Require permission for each world")
+    @ConfigEntry(path = "tp_to_world.permission_per_world", comment = "{worlds.config.tp_to_world.permission_per_world}")
     private boolean permissionPerWorld = false;
 
     @Range(min = 0, max = MAX_TP_COOLDOWN_SECONDS)
-    @ConfigEntry(path = "tp_to_world.cooldown", comment = "World teleport cooldown in seconds")
+    @ConfigEntry(path = "tp_to_world.cooldown", comment = "{worlds.config.tp_to_world.cooldown}")
     private int tpCooldown = 10;
     
-    @ConfigEntry(path = "world_spawn.use_spawn_location", comment = "Teleport to world spawn instead of last location")
+    @ConfigEntry(path = "world_spawn.use_spawn_location", comment = "{worlds.config.world_spawn.use_spawn_location}")
     private boolean useSpawnLocation = true;
 
-    @ConfigEntry(path = "tp_to_world.show_description", comment = "Show world description to player on teleport")
+    @ConfigEntry(path = "tp_to_world.show_description", comment = "{worlds.config.tp_to_world.show_description}")
     private boolean showDescriptionOnTeleport = true;
 
     // ==================== Inventory Isolation Settings ====================
     
-    @ConfigEntry(path = "world_isolation.enabled", comment = "Enable per-world inventory isolation")
+    @ConfigEntry(path = "world_isolation.enabled", comment = "{worlds.config.world_isolation.enabled}")
     private boolean inventoryIsolation = false;
     
-    @ConfigEntry(path = "world_isolation.separate_inventory", comment = "Separate inventory per world")
+    @ConfigEntry(path = "world_isolation.separate_inventory", comment = "{worlds.config.world_isolation.separate_inventory}")
     private boolean separateInventory = true;
     
-    @ConfigEntry(path = "world_isolation.separate_ender_chest", comment = "Separate ender chest per world")
+    @ConfigEntry(path = "world_isolation.separate_ender_chest", comment = "{worlds.config.world_isolation.separate_ender_chest}")
     private boolean separateEnderChest = true;
     
-    @ConfigEntry(path = "world_isolation.separate_experience", comment = "Separate XP levels per world")
+    @ConfigEntry(path = "world_isolation.separate_experience", comment = "{worlds.config.world_isolation.separate_experience}")
     private boolean separateExperience = false;
     
-    @ConfigEntry(path = "world_isolation.separate_health", comment = "Separate health per world")
+    @ConfigEntry(path = "world_isolation.separate_health", comment = "{worlds.config.world_isolation.separate_health}")
     private boolean separateHealth = false;
     
-    @ConfigEntry(path = "world_isolation.separate_hunger", comment = "Separate hunger per world")
+    @ConfigEntry(path = "world_isolation.separate_hunger", comment = "{worlds.config.world_isolation.separate_hunger}")
     private boolean separateHunger = false;
     
-    @ConfigEntry(path = "world_isolation.separate_effects", comment = "Separate potion effects per world")
+    @ConfigEntry(path = "world_isolation.separate_effects", comment = "{worlds.config.world_isolation.separate_effects}")
     private boolean separateEffects = false;
     
-    @ConfigEntry(path = "world_isolation.shared_worlds", comment = "Worlds that share inventory (comma separated groups)")
+    @ConfigEntry(path = "world_isolation.shared_worlds", comment = "{worlds.config.world_isolation.shared_worlds}")
     private List<String> sharedWorldGroups = Arrays.asList("world,world_nether,world_the_end");
 
     public WorldConfig(String configFilePath) {

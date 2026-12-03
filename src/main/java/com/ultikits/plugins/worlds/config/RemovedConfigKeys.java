@@ -7,8 +7,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.ultikits.plugins.worlds.util.Placeholders;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.plugins.worlds.util.WorldText;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
 
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -32,8 +34,6 @@ public final class RemovedConfigKeys {
     /**
      * Every key removed from {@code config/worlds.yml}, mapped to the language-file key of what an
      * operator should be told about it. Insertion order is the order the warnings are emitted in.
-     * The values are informational: the text is read by {@link #reasonFor}, whose literal lookups the
-     * language guard checks, so a key added here needs a case there too (a missing case fails loudly).
      */
     private static final Map<String, String> REMOVED;
 
@@ -65,30 +65,6 @@ public final class RemovedConfigKeys {
     }
 
     /**
-     * The guidance printed for one removed key, from the language file. Each removed key names its own
-     * catalogue text here, so a key added to {@link #REMOVED} without a case fails loudly instead of
-     * being given another key's explanation.
-     */
-    private static String reasonFor(String removedKey, UltiToolsPlugin plugin) {
-        switch (removedKey) {
-            case "gui_title":
-                return plugin.i18n("removed_key_reason_gui_title");
-            case "messages.world_teleport":
-            case "messages.world_not_found":
-            case "messages.no_permission":
-            case "messages.world_created":
-            case "messages.world_deleted":
-                return plugin.i18n("removed_key_reason_message");
-            case "unload_empty_worlds":
-                return plugin.i18n("removed_key_reason_unload_empty_worlds");
-            case "unload_delay":
-                return plugin.i18n("removed_key_reason_unload_delay");
-            default:
-                throw new IllegalStateException("No guidance for removed key " + removedKey);
-        }
-    }
-
-    /**
      * Emit one warning per removed key that is still present in the operator's configuration file.
      * <p>
      * Silent when the file is absent, is not a regular file, or cannot be parsed -- there is then
@@ -98,9 +74,9 @@ public final class RemovedConfigKeys {
      *
      * @param configFile the operator's {@code config/worlds.yml}; may be {@code null}
      * @param warn       where to send each warning, normally the module logger's warn method
-     * @param plugin     the module, whose language file gives the warning its text
+     * @param messages   the module's message catalogues
      */
-    public static void warnAboutLeftovers(File configFile, Consumer<String> warn, UltiToolsPlugin plugin) {
+    public static void warnAboutLeftovers(File configFile, Consumer<String> warn, Messages messages) {
         if (configFile == null || !configFile.isFile()) {
             return;
         }
@@ -114,12 +90,9 @@ public final class RemovedConfigKeys {
             if (yaml.contains(entry.getKey())) {
                 // No "[UltiWorlds]" prefix: the module logger adds that itself, and the module is
                 // still named in the sentence for any consumer that does not.
-                String reason = reasonFor(entry.getKey(), plugin);
-                // One pass: the path is inserted as written, never rescanned for {KEY}/{REASON}.
-                warn.accept(Placeholders.fill(plugin.i18n("removed_key_warning"),
-                        "{FILE}", configFile.getPath(),
-                        "{KEY}", entry.getKey(),
-                        "{REASON}", reason));
+                warn.accept(WorldText.plain(messages, messages.key("worlds.removed_key_warning"),
+                        Arg.string("file", configFile.getPath()), Arg.string("key", entry.getKey()),
+                        Arg.text("reason", Text.of(messages.key("worlds." + entry.getValue())))));
             }
         }
     }
