@@ -17,6 +17,8 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.event.command.UnknownCommandEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +29,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
+import org.mockbukkit.mockbukkit.command.CommandSourceStackMock;
 
 import java.lang.reflect.Method;
 import java.nio.file.Path;
@@ -164,6 +167,15 @@ class WorldCommandConsoleSenderTest {
             assertThat(console.lines).containsExactly(messages.render(CommandKeys.PLAYER_ONLY, console));
         } else {
             assertThat(console.lines).containsExactly(Component.text("Incorrect argument for command"));
+            console.lines.clear();
+            var event = new UnknownCommandEvent(CommandSourceStackMock.from(console), command(args),
+                    Component.text("Incorrect argument for command"));
+            server.getPluginManager().callEvent(event);
+            assertThat(event.message()).isNull();
+            assertThat(console.lines.stream().map(PlainTextComponentSerializer.plainText()::serialize))
+                    .containsExactly("Unknown command, please enter /world help for help",
+                            "========== UltiWorlds Help ==========",
+                            "/world delete <world> - Delete a world; run the same command again within 30 seconds to confirm");
         }
         assertThat(server.getWorlds()).extracting(org.bukkit.World::getName).doesNotContain("scratchw");
         assertThat(storage.path("scratchw")).doesNotExist();

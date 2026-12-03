@@ -8,9 +8,10 @@ There are no replacement keys for `log.environment.*` (folder-name inference) or
 (the old link-removal and deletion diagnostics). Do not copy custom values for those keys.
 
 UltiTools-API 7.1.0 hides named player-only commands such as `world list` from the server console.
-Those commands still cannot run from the console, but the framework reports an argument error rather
-than the old in-game-only message. Bare `world` still returns the in-game-only message. Console help
-still lists only `world delete`, and deletion still requires a repeat from the local console.
+Those commands still cannot run from the console. On Paper the framework replies
+`Unknown command, please enter /world help for help` and shows delete-only help, rather than the
+old in-game-only message. Bare `world` still returns the in-game-only message, and deletion still
+requires a repeat from the local console.
 
 | New key | Old Chinese text | Old English text |
 | --- | --- | --- |

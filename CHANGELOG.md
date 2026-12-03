@@ -16,8 +16,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   / `/world create` 不会顺带迁移旧存档。请勿在服务器运行期间移动或替换世界目录；模块不防御卸载至删除之间的第三方同名目录替换。
 - Back up isolated inventory data before upgrading: 6.x cannot read items newly saved by 7.x.
   / 升级前备份隔离背包数据：6.x 无法读回 7.x 新写入的物品数据。
-- From the console, named player-only commands such as `world list` now receive the framework's argument error rather than the old in-game-only reply. Bare `world`, delete-only `world help`, and the local-console `world delete` confirmation contract are unchanged.
-  / 控制台执行 `world list` 等玩家专用子命令时，新框架返回参数错误而非旧的「仅游戏内执行」；裸 `world`、只显示删除用法的 `world help` 及本机控制台的删除确认合约不变。
+- From the console, named player-only commands such as `world list` now return `Unknown command, please enter /world help for help` followed by delete-only help, instead of the old in-game-only reply. Bare `world` and local-console delete confirmation are unchanged.
+  / 控制台执行 `world list` 等玩家专用子命令时，新框架返回「未知命令」并附上仅含删除用法的帮助，不再提示「仅游戏内执行」；裸 `world` 和本机控制台的删除确认不变。
 - In the world list and delete confirmation menu, a second left click on the same icon within 250 ms is ignored. Double-click events on menu icons do not trigger an action. Players can still move items within their own inventory below the menu; that does not confirm a deletion.
   / 世界列表和删除确认菜单中，250 毫秒内再次左键点击同一图标不会执行；菜单图标上的双击事件也不会执行。玩家仍可整理下方背包中的物品，不会因此确认删除。
 

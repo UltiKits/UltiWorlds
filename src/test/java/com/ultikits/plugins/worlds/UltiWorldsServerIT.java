@@ -15,7 +15,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 @UltiToolsServerTest(alsoInstall = "target/paper-plugins/UltiWorldsPaperProbe.jar")
 class UltiWorldsServerIT {
     private static final Pattern INFO_PREFIX = Pattern.compile("^\\[(?:[^\\]]*[ /])?INFO]\\s*:[ \\t]?");
+    private static final Pattern PAPER_VERSION_BANNER = Pattern.compile("\\*\\*\\* (?:Currently you are \\d+ builds? behind"
+            + "|It is highly recommended to download the latest build from https://papermc\\.io/downloads/paper) \\*\\*\\*");
     private static final String PROBE_PREFIX = "[UltiWorldsPaperProbe] WorldProbe ";
+    private static final String HELP_HEADER = "========== UltiWorlds Help ==========";
+    private static final String HELP_DELETE =
+            "/world delete <world> - Delete a world; run the same command again within 30 seconds to confirm";
 
     @Test
     void packagedModuleRegistersCommandsAndPreservesSavedData(RealServer server) throws IOException, InterruptedException {
@@ -36,12 +41,11 @@ class UltiWorldsServerIT {
         String log = waitForProbe(server, "console");
         server.assertNoErrors();
         assertThat(consoleLines(log, "world help", "world"))
-                .containsExactly("========== UltiWorlds Help ==========",
-                        "/world delete <world> - Delete a world; run the same command again within 30 seconds to confirm");
+                .containsExactly(HELP_HEADER, HELP_DELETE);
         assertThat(consoleLines(log, "world", "world list"))
                 .containsExactly("This command can only be performed in GAME!");
         assertThat(consoleLines(log, "world list", "done console"))
-                .containsExactly("Incorrect argument for command", "world list<--[HERE]");
+                .containsExactly("Unknown command, please enter /world help for help", HELP_HEADER, HELP_DELETE);
     }
 
     private static List<String> consoleLines(String log, String command, String nextMarker) {
@@ -52,7 +56,8 @@ class UltiWorldsServerIT {
         int to = messages.indexOf(PROBE_PREFIX + nextMarker);
         assertThat(from).as("Console reply starts after %s; tail: %s", command, logTail(log)).isNotNegative();
         assertThat(to).as("Console reply ends before %s; tail: %s", nextMarker, logTail(log)).isGreaterThan(from);
-        return messages.subList(from + 1, to);
+        return messages.subList(from + 1, to).stream()
+                .filter(message -> !PAPER_VERSION_BANNER.matcher(message).matches()).toList();
     }
 
     private static String logTail(String log) {
