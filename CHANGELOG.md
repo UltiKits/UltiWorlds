@@ -18,6 +18,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   / 升级前备份隔离背包数据：6.x 无法读回 7.x 新写入的物品数据。
 - From the console, named player-only commands such as `world list` now receive the framework's argument error rather than the old in-game-only reply. Bare `world`, delete-only `world help`, and the local-console `world delete` confirmation contract are unchanged.
   / 控制台执行 `world list` 等玩家专用子命令时，新框架返回参数错误而非旧的「仅游戏内执行」；裸 `world`、只显示删除用法的 `world help` 及本机控制台的删除确认合约不变。
+- In the world list and delete confirmation menu, a second left click on the same icon within 250 ms is ignored. Double-click events on menu icons do not trigger an action. Players can still move items within their own inventory below the menu; that does not confirm a deletion.
+  / 世界列表和删除确认菜单中，250 毫秒内再次左键点击同一图标不会执行；菜单图标上的双击事件也不会执行。玩家仍可整理下方背包中的物品，不会因此确认删除。
 
 ## [2.0.0] - 2026-10-21
 

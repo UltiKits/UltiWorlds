@@ -30,15 +30,36 @@ public final class WorldsPaperProbe extends JavaPlugin {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
+        if (arguments.length != 1 || !List.of("storage", "console").contains(arguments[0])) {
+            return false;
+        }
+        String operation = arguments[0];
+        getServer().getScheduler().runTask(this, () -> runProbe(operation));
+        sender.sendMessage("WorldProbe scheduled " + operation);
+        return true;
+    }
+
+    private void runProbe(String operation) {
         try {
-            verifyLegacyInventory();
-            verifyWorldStorage();
-            sender.sendMessage("WorldProbe storage=verified inventory=verified");
+            if (operation.equals("console")) {
+                for (String command : List.of("world help", "world", "world list")) {
+                    getLogger().info("WorldProbe " + command);
+                    dispatchConsole(command);
+                }
+            } else {
+                verifyLegacyInventory();
+                verifyWorldStorage();
+                getLogger().info("WorldProbe storage=verified inventory=verified");
+            }
         } catch (ReflectiveOperationException | IOException | RuntimeException | AssertionError | LinkageError failure) {
             getLogger().log(Level.SEVERE, "World probe failed", failure);
-            sender.sendMessage("WorldProbe failed: " + failure);
+        } finally {
+            getLogger().info("WorldProbe done " + operation);
         }
-        return true;
+    }
+
+    private void dispatchConsole(String command) {
+        require(getServer().getCommandMap().dispatch(getServer().getConsoleSender(), command), "dispatch " + command);
     }
 
     private void verifyWorldStorage() throws ReflectiveOperationException {
@@ -69,8 +90,9 @@ public final class WorldsPaperProbe extends JavaPlugin {
         require(reloaded != null && uuid.equals(reloaded.getUID()), "reloaded world UUID");
         require(reloaded.getBlockAt(0, 90, 0).getType() == Material.DIAMOND_BLOCK, "reloaded block data");
         require(Boolean.TRUE.equals(unload.invoke(service, WORLD, true)), "unload before mapped deletion");
-        require(Boolean.TRUE.equals(serviceType.getMethod("deleteWorld", String.class).invoke(service, WORLD)),
-                "delete by verified unloaded identity");
+        dispatchConsole("world delete " + WORLD);
+        require(Bukkit.getWorld(WORLD) == null && Files.isDirectory(storage), "first request leaves the unloaded world intact");
+        dispatchConsole("world delete " + WORLD);
         require(Bukkit.getWorld(WORLD) == null && Files.notExists(storage), "exact world directory is gone");
         require(Files.isDirectory(getServer().getLevelDirectory()), "main world directory was preserved");
     }
