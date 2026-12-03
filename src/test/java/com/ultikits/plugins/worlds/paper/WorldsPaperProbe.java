@@ -9,7 +9,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
-import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -18,14 +17,15 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -33,13 +33,44 @@ import java.util.zip.ZipInputStream;
 
 public final class WorldsPaperProbe extends JavaPlugin {
     private static final String WORLD = "ultitest_arena";
+    private static final String LEGACY_STARTUP = "probe_normal";
+    private static final String LEGACY_EXPLICIT = "probe_nether";
+    private static final UUID LEGACY_NORMAL_UUID = UUID.fromString("70509d3f-ece8-4b8a-b50b-397002ff5a9b");
+    private static final UUID LEGACY_NETHER_UUID = UUID.fromString("11d85e2b-afee-4ce1-9a4d-3eff026f9f64");
     private static final Set<String> LEGACY_FILES = Set.of("probe_normal/level.dat", "probe_normal/uid.dat",
             "probe_normal/region/r.0.0.mca", "probe_nether/level.dat", "probe_nether/uid.dat",
             "probe_nether/DIM-1/region/r.0.0.mca");
 
     @Override
+    public void onLoad() {
+        Path module = moduleDirectory();
+        Path container = getServer().getWorldContainer().toPath();
+        try (var resource = Objects.requireNonNull(getResource("legacy-1.21.11-worlds.zip.b64"));
+             var archive = new ZipInputStream(Base64.getMimeDecoder().wrap(resource))) {
+            require(Files.notExists(module.resolve("world-locations.properties")), "startup fixture has no location records");
+            Files.createDirectories(module.resolve("config"));
+            Files.writeString(module.resolve("config/worlds.yml"), "load_worlds_on_start: [" + LEGACY_STARTUP + "]\n",
+                    StandardOpenOption.CREATE_NEW);
+            for (var entry = archive.getNextEntry(); entry != null; entry = archive.getNextEntry()) {
+                require(LEGACY_FILES.contains(entry.getName()), "known legacy fixture entry");
+                Path target = container.resolve(entry.getName());
+                Files.createDirectories(target.getParent());
+                Files.copy(archive, target);
+            }
+            getLogger().info("WorldProbe staged unrecorded legacy worlds before server enable");
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot stage the legacy world startup fixtures", failure);
+        }
+    }
+
+    private Path moduleDirectory() {
+        var framework = Objects.requireNonNull(getServer().getPluginManager().getPlugin("UltiTools"));
+        return framework.getDataFolder().toPath().resolve("pluginConfig/UltiWorlds");
+    }
+
+    @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
-        if (arguments.length != 1 || !List.of("storage", "console").contains(arguments[0])) {
+        if (arguments.length != 1 || !List.of("storage", "console", "startup").contains(arguments[0])) {
             return false;
         }
         String operation = arguments[0];
@@ -55,10 +86,13 @@ public final class WorldsPaperProbe extends JavaPlugin {
                     getLogger().info("WorldProbe " + command);
                     dispatchConsole(command);
                 }
-            } else {
+            } else if (operation.equals("storage")) {
                 verifyLegacyInventory();
-                verifyWorldStorage();
-                getLogger().info("WorldProbe storage=verified inventory=verified legacy-worlds=verified");
+                verifyWorldStorage(false);
+                getLogger().info("WorldProbe storage=verified inventory=verified legacy-explicit-load=verified");
+            } else {
+                verifyWorldStorage(true);
+                getLogger().info("WorldProbe legacy-startup=verified");
             }
         } catch (ReflectiveOperationException | IOException | RuntimeException | AssertionError | LinkageError failure) {
             getLogger().log(Level.SEVERE, "World probe failed", failure);
@@ -71,12 +105,16 @@ public final class WorldsPaperProbe extends JavaPlugin {
         require(getServer().getCommandMap().dispatch(getServer().getConsoleSender(), command), "dispatch " + command);
     }
 
-    private void verifyWorldStorage() throws ReflectiveOperationException, IOException {
+    private void verifyWorldStorage(boolean startup) throws ReflectiveOperationException, IOException {
         var framework = (UltiTools) getServer().getPluginManager().getPlugin("UltiTools");
         var module = framework.getPluginManager().getPluginList().stream()
                 .filter(candidate -> "UltiWorlds".equals(candidate.getPluginName())).findFirst().orElseThrow();
         var serviceType = module.getClass().getClassLoader().loadClass("com.ultikits.plugins.worlds.service.WorldService");
         var service = module.getContext().getBean(serviceType);
+        if (startup) {
+            verifyLegacyWorldStorage(serviceType, service, LEGACY_STARTUP, World.Environment.NORMAL, LEGACY_NORMAL_UUID, true);
+            return;
+        }
         World world = (World) serviceType.getMethod("createWorld", String.class, World.Environment.class,
                         WorldType.class, Boolean.class, String.class)
                 .invoke(service, WORLD, World.Environment.NORMAL, WorldType.FLAT, false, "77");
@@ -104,45 +142,35 @@ public final class WorldsPaperProbe extends JavaPlugin {
         dispatchConsole("world delete " + WORLD);
         require(Bukkit.getWorld(WORLD) == null && Files.notExists(storage), "exact world directory is gone");
         require(Files.isDirectory(getServer().getLevelDirectory()), "main world directory was preserved");
-        verifyLegacyWorldStorage(serviceType, service);
+        verifyLegacyWorldStorage(serviceType, service, LEGACY_EXPLICIT, World.Environment.NETHER, LEGACY_NETHER_UUID, false);
     }
 
-    private void verifyLegacyWorldStorage(Class<?> serviceType, Object service) throws IOException, ReflectiveOperationException {
+    private void verifyLegacyWorldStorage(Class<?> serviceType, Object service, String name, World.Environment environment,
+                                          UUID originalId, boolean startup) throws ReflectiveOperationException {
         Path level = getServer().getLevelDirectory().toAbsolutePath().normalize();
-        Path container = level.getParent();
-        try (var resource = Objects.requireNonNull(getResource("legacy-1.21.11-worlds.zip.b64"));
-             var archive = new ZipInputStream(Base64.getMimeDecoder().wrap(resource))) {
-            for (var entry = archive.getNextEntry(); entry != null; entry = archive.getNextEntry()) {
-                require(LEGACY_FILES.contains(entry.getName()), "known legacy fixture entry");
-                Path target = container.resolve(entry.getName());
-                Files.createDirectories(target.getParent());
-                Files.copy(archive, target);
-            }
-        }
         var load = serviceType.getMethod("loadWorld", String.class);
         var unload = serviceType.getMethod("unloadWorld", String.class, boolean.class);
-        for (var environment : List.of(World.Environment.NORMAL, World.Environment.NETHER)) {
-            String name = "probe_" + environment.name().toLowerCase(java.util.Locale.ROOT);
-            Path oldDirectory = container.resolve(name);
-            Path newDirectory = level.resolve("dimensions/minecraft").resolve(name);
-            require(Bukkit.getWorld(name) == null && Files.notExists(newDirectory), name + " starts in the old layout only");
-            UUID originalId;
-            try (var uid = new DataInputStream(Files.newInputStream(oldDirectory.resolve("uid.dat")))) {
-                originalId = new UUID(uid.readLong(), uid.readLong());
-            }
-            require(Boolean.FALSE.equals(load.invoke(service, name)), name + " is refused before its first Paper load");
-            require(Files.isRegularFile(oldDirectory.resolve("level.dat")) && Files.notExists(newDirectory),
-                    name + " refusal leaves both storage locations unchanged");
-
-            World migrated = new WorldCreator(name).environment(environment).createWorld();
-            verifyMigratedWorld(migrated, name, environment, originalId, newDirectory);
-            require(Files.notExists(oldDirectory), name + " old sibling directory no longer exists after Paper imports it");
-            require(Boolean.TRUE.equals(load.invoke(service, name)), name + " records the migrated world while it is loaded");
-            require(Boolean.TRUE.equals(unload.invoke(service, name, true)), name + " unloads with save");
-            require(Boolean.TRUE.equals(load.invoke(service, name)), name + " reloads from its recorded location");
-            verifyMigratedWorld(Bukkit.getWorld(name), name, environment, originalId, newDirectory);
-            require(Boolean.TRUE.equals(unload.invoke(service, name, true)), name + " fixture unloaded after verification");
+        Path oldDirectory = level.resolveSibling(name);
+        Path newDirectory = level.resolve("dimensions/minecraft").resolve(name);
+        if (!startup) {
+            require(Bukkit.getWorld(name) == null && Files.isRegularFile(oldDirectory.resolve("uid.dat"))
+                    && Files.notExists(newDirectory), name + " starts in the old layout only");
+            require(Boolean.TRUE.equals(load.invoke(service, name)), name + " imports via the explicit module load");
         }
+        verifyMigratedWorld(Bukkit.getWorld(name), name, environment, originalId, newDirectory);
+        require(Files.notExists(oldDirectory), name + " old sibling directory no longer exists after Paper imports it");
+        Properties locations = new Properties();
+        try (var input = Files.newInputStream(moduleDirectory().resolve("world-locations.properties"))) {
+            locations.load(input);
+        }
+        require(name.equals(locations.getProperty(name + ".name"))
+                && ("minecraft:" + name).equals(locations.getProperty(name + ".key"))
+                && originalId.toString().equals(locations.getProperty(name + ".uuid")),
+                name + " has the original identity in its location record immediately after import");
+        require(Boolean.TRUE.equals(unload.invoke(service, name, true)), name + " unloads with save");
+        require(Boolean.TRUE.equals(load.invoke(service, name)), name + " reloads from its recorded location");
+        verifyMigratedWorld(Bukkit.getWorld(name), name, environment, originalId, newDirectory);
+        require(Boolean.TRUE.equals(unload.invoke(service, name, true)), name + " fixture unloaded after verification");
     }
 
     private static void verifyMigratedWorld(World world, String name, World.Environment environment, UUID originalId, Path path) {

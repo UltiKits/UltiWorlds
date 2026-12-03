@@ -38,6 +38,7 @@ import java.util.zip.GZIPOutputStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -62,6 +63,7 @@ class WorldServiceDeleteFolderCaseTest {
     private File container;
     private Query<WorldSettings> query;
     private Server server;
+    private PluginLogger logger;
 
     @TempDir
     private Path temporary;
@@ -70,7 +72,8 @@ class WorldServiceDeleteFolderCaseTest {
     @SuppressWarnings("unchecked")
     void setUp() throws Exception {
         UltiToolsPlugin mockPlugin = mock(UltiToolsPlugin.class);
-        when(mockPlugin.getLogger()).thenReturn(mock(PluginLogger.class));
+        logger = mock(PluginLogger.class);
+        when(mockPlugin.getLogger()).thenReturn(logger);
         when(mockPlugin.getResourceFolderPath()).thenReturn(temporary.toString());
         mockConfig = mock(WorldConfig.class);
         when(mockConfig.getDefaultWorld()).thenReturn("lobby");
@@ -346,6 +349,7 @@ class WorldServiceDeleteFolderCaseTest {
             assertThat(worldService.deleteWorld("arena")).isFalse();
             bukkit.verify(() -> Bukkit.unloadWorld(world, false));
             locations.verify(() -> WorldLocations.removeDirectory(folder.toPath()));
+            verify(logger).warn(contains("settings were kept"));
         }
         assertThat(folder).isDirectory();
         verify(query, never()).delete();
@@ -371,6 +375,7 @@ class WorldServiceDeleteFolderCaseTest {
             assertThat(worldService.deleteWorld("arena")).isFalse();
             bukkit.verify(() -> Bukkit.unloadWorld(world, false));
             locations.verify(() -> WorldLocations.removeDirectory(folder.toPath()));
+            verify(logger).warn(org.mockito.ArgumentMatchers.eq(failure), contains("settings were kept"));
         }
         assertThat(folder.toPath().resolve("region/r.0.0.mca")).isRegularFile();
         verify(query, never()).delete();

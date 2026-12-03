@@ -10,12 +10,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Migrates to UltiTools-API 7.1.0 (`api-version: 710`) on Paper 26.3 and Java 25. Copy custom `lang/` values to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` using the [MiniMessage migration table](docs/migration-6x-to-7x.md).
   / 迁移到 UltiTools-API 7.1.0，需要 Paper 26.3 和 Java 25；按文案对照表手动迁移旧 `lang/` 的自定义值。
-- Delete uses Paper's reported directory and keeps settings unless that directory is gone. Worlds unloaded before the upgrade may have no location record; the module refuses to act on unverified or ambiguous saves. Back up and inspect those saves manually.
+- Delete uses Paper's reported directory and keeps settings unless that directory is gone. Unloaded worlds without a verified location record cannot be deleted, and same-name entries in both layouts are refused. Incomplete deletion reports that settings were kept and logs the reason.
   / 只删除 Paper 报告的准确目录，确认目录消失后才清除设置；升级前已卸载且无位置记录或新旧布局同名的存档需服主备份并人工检查。
 - `/world create` refuses to migrate an old-layout directory implicitly. Do not move or replace a running server's world directories: the module does not defend against same-name replacements between unloading and deletion.
   / `/world create` 不会顺带迁移旧存档。请勿在服务器运行期间移动或替换世界目录；模块不防御卸载至删除之间的第三方同名目录替换。
-- Paper 26.3 can migrate a legacy sibling folder on its first explicit load. Verified with `NORMAL` and `NETHER` saves: the world moves into the main save's `dimensions/` tree without changing its UUID or the saved test block. See the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
-  / Paper 26.3 显式首次加载时可迁入旧同级目录。实测 `NORMAL` 和 `NETHER`：原目录移入主存档的 `dimensions/` 树，UUID 和已保存的测试方块保持不变。
+- `load_worlds_on_start` and `/world load` can ask Paper 26.3 to import an unrecorded 6.x sibling save with a valid `uid.dat`, an unambiguous environment and no same-name dimension. UltiWorlds records it only after checking the UUID and Paper's reported destination. The [migration guide](docs/migration-6x-to-7x.md#legacy-world-saves) describes the checks.
+  / `load_worlds_on_start` 和 `/world load` 可加载符合条件的 6.x 同级存档。Paper 迁移，UltiWorlds 核对 UUID 和目标目录后才记录。删除不能触发导入。
+- Use a real server path: a linked server directory or ancestor blocks create, load and delete. The Windows junction traversal check needs Windows acceptance testing; Linux tests cover symbolic links.
+  / 请使用真实服务器路径：服务器目录或上级目录是链接时拒绝创建、加载和删除。Linux 测试覆盖符号链接；目录联接遍历检查需在 Windows 验收。
 - Back up isolated inventory data before upgrading: 6.x cannot read items newly saved by 7.x.
   / 升级前备份隔离背包数据：6.x 无法读回 7.x 新写入的物品数据。
 - From the console, named player-only commands such as `world list` now return `Unknown command, please enter /world help for help` followed by delete-only help, instead of the old in-game-only reply. Bare `world` and local-console delete confirmation are unchanged.

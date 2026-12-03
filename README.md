@@ -24,8 +24,8 @@ Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
 
 - 旧 `lang/` 自定义文案不会自动导入。按[文案对照表](docs/migration-6x-to-7x.md)把自定义值抄进
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`，改用 MiniMessage 标签和命名参数，再运行 `/ul reload UltiWorlds`。
-- 模块只重载或删除已有可验证位置记录的卸载世界。升级前已卸载的世界可能没有记录；若新旧布局下还有同名目录，模块也会拒绝操作。请备份存档并手动核实世界及其数据，不要通过改名或删除文件来绕过提示。
-- Paper 26.3 首次用原名和正确的世界类型显式加载旧存档时，可把主存档同级的目录迁入 `dimensions/`。UltiWorlds 不会主动导入旧目录；请按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)备份、加载并核实存档。
+- `load_worlds_on_start` 和 `/world load <name>` 可让 Paper 26.3 导入主存档同级的 6.x 存档。必须有有效的 `uid.dat`、能明确辨认维度类型，且 `dimensions/` 下无同名条目。Paper 负责迁移；模块验证迁移后的目录和 UUID 后才记录。请按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)先备份并在副本上验证。
+- 无可验证位置记录的卸载世界不能通过 `/world delete` 删除；`/world create` 也不会代替导入。新旧布局同名或环境不明确时，请离线检查备份，不要绕过拒绝。
 - 升级前备份隔离背包数据库。7.x 写出的物品数据不能由 6.x 读取，回退时需要升级前的备份。
 
 ### ✨ 功能特性
@@ -173,6 +173,7 @@ world_isolation:
 
 ### ⚠️ 已知限制
 
+- **请从真实路径运行服务器。** 服务器目录或任一级上级目录若经符号链接或 Windows junction（目录联接）重定向，世界的创建、加载和删除会被拒绝。Linux 测试覆盖符号链接，目录联接的遍历检查需在 Windows 真机验收。
 - **首次创建世界设置时，新版本用稳定 ID 防止同名重复记录；已有记录不迁移。** 已有记录的 ID 和设置会被保留。
   升级前已经存在的同名重复行不会自动合并或删除，模块仍读取存储返回的第一行；备份数据库并人工核对这些记录，不要假定升级会修复它们。
   共享数据库的服务器应全部升级后再并发初始化此前没有设置行的世界；旧版本仍可能用随机 ID 插入重复行。
@@ -263,9 +264,9 @@ world_isolation:
 
 - Old `lang/` overrides are not imported. Use the [migration table](docs/migration-6x-to-7x.md) to copy your overrides to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` with MiniMessage tags and named arguments, then run `/ul reload UltiWorlds`.
-- An unloaded world can be reloaded or deleted only if UltiWorlds has a verifiable record of its storage location. This can exclude worlds unloaded before upgrading. If there is a same-name entry in both layouts, the module refuses the operation. Back up and inspect the saves manually rather than renaming or deleting entries to bypass the check.
-- On the first explicit load with the original name and environment, Paper 26.3 can migrate a legacy sibling folder into the main save's `dimensions/` tree. UltiWorlds does not import legacy folders itself; follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
+- An unloaded world cannot be **deleted** without a verified location record. `load_worlds_on_start` and `/world load <name>` can ask Paper 26.3 to import an unrecorded legacy sibling folder, but only with a valid `uid.dat`, a clear environment and no matching entry in `dimensions/`. Back up first and follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
+- Run the server from its real path. If the server directory or any ancestor is reached through a symbolic link or Windows junction, the module refuses world creation, loading and deletion. Linux tests cover symbolic links; the junction traversal guard requires Windows acceptance testing.
 - Do not move or replace world directories while the server is running. A same-name directory replaced by a third party between unloading and deletion is not protected by the module.
 - Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 

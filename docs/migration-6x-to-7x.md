@@ -5,19 +5,10 @@
 Back up the complete world container with the server stopped, including the main save and any
 separate world directories. Keep the backup until after checking the migrated data.
 
-In a test copy, Paper 26.3 build 258 migrated Paper 1.21.11 custom `NORMAL` and `NETHER` saves on
-the first explicit load with the original world name and environment. The old sibling directory
-disappeared, and Paper reported `<main-save>/dimensions/minecraft/<world-name>` for these worlds.
-The environment, world UUID and a saved test block all remained unchanged. Paper loads the existing
-save; UltiWorlds does not perform this import.
-
-If a world was already unloaded before the upgrade and has no UltiWorlds location record, first use
-a trusted Paper-compatible world loader on a backup copy to load the existing save by its original
-name and environment. Verify the UUID, environment and saved terrain before using the live copy.
-After the migrated world is loaded and verified, run `/world load <name>` in game to record its
-location in UltiWorlds before unloading it. Do not use `/world create` to import a legacy save, or
-move/delete directories to bypass a refusal. If both layouts have a same-name entry, UltiWorlds
-refuses to proceed; inspect and resolve the ambiguity offline from backups before continuing.
+1. Start the upgraded server with the original `load_worlds_on_start` list, or run `/world load <name>` in game for a world not in that list. Both routes use the same import checks.
+2. UltiWorlds accepts an unrecorded 6.x save only if it finds one same-name sibling of the main save with `level.dat`, a valid `uid.dat` and one recognizable region layout: `region/` (overworld), `DIM-1/region/` (Nether) or `DIM1/region/` (End). Mixed layouts or a same-name entry in `dimensions/` are refused. The module asks Paper to load the world; it does not move or delete the old directory itself.
+3. UltiWorlds records the migrated location only if Paper reports the original UUID and the expected directory under `dimensions/`. If the loaded world does not match, UltiWorlds asks Paper to unload it without saving and logs the reason. In tests with Paper 26.3 build 258 and Paper 1.21.11 `NORMAL` and `NETHER` saves, Paper moved the sibling directory into `<main-save>/dimensions/minecraft/<world-name>` and preserved the UUID, environment and saved marker block.
+4. Verify the UUID, environment and saved terrain in the test copy before upgrading the live server. If import is refused, read the server log and inspect the backup offline. Do not use `/world create` or `/world delete` to import a save. An unloaded world without a verified location record is **not** eligible for deletion, even if it is eligible for import.
 
 ## Custom Messages
 
@@ -26,7 +17,9 @@ Use the new key and named arguments shown in `src/main/resources/messages/`, con
 The old `lang/` files are not imported. Back up module and world data before upgrading.
 There are no replacement keys for `log.environment.*` (folder-name inference) or
 `log.delete.symbolic_link`, `log.delete.link_remove_failed` and `log.delete.folder_remove_failed`
-(the old link-removal and deletion diagnostics). Do not copy custom values for those keys.
+(the old link-removal diagnostics). Do not copy custom values for those keys. The bilingual
+`worlds.command.delete.failed` and `worlds.world.delete.failed` replies now say that deletion did not
+complete and that settings were kept; the server warning includes the cause.
 
 UltiTools-API 7.1.0 hides named player-only commands such as `world list` from the server console.
 Those commands still cannot run from the console. On Paper the framework replies

@@ -183,7 +183,12 @@ public class WorldCommand extends BaseCommandExecutor {
             return;
         }
 
-        if (!requireKnownWorldStorage(player, name)) {
+        if (!WorldService.isFilesystemSafeWorldName(name)) {
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", name));
+            return;
+        }
+        if (Bukkit.getWorld(name) == null && !worldService.hasLoadableWorld(name)) {
+            messages.send(player, messages.key("worlds.world.storage_unverified"), Arg.string("world", name));
             return;
         }
 

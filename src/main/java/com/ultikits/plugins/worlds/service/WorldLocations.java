@@ -5,7 +5,9 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 
+import java.io.DataInputStream;
 import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -46,7 +48,13 @@ final class WorldLocations {
     }
 
     Identity lookup(String name) throws IOException {
-        return lookup(read(), name);
+        Properties properties = read();
+        Identity identity = lookup(properties, name);
+        if (identity == null && List.of("name", "key", "uuid", "environment").stream()
+                .anyMatch(field -> properties.containsKey(prefix(name) + "." + field))) {
+            throw new IOException("Invalid world location record for " + name);
+        }
+        return identity;
     }
 
     List<Identity> identities() throws IOException {
@@ -164,6 +172,14 @@ final class WorldLocations {
         }
     }
 
+    static boolean hasRealExistingParent(Path directory) {
+        Path parent = directory.getParent();
+        while (parent != null && Files.notExists(parent, LinkOption.NOFOLLOW_LINKS)) {
+            parent = parent.getParent();
+        }
+        return isRealDirectory(parent);
+    }
+
     static boolean matchesPaperUuid(Path directory, UUID expected) throws IOException {
         Path metadata = directory.resolve("data/paper/metadata.dat");
         if (!isRealDirectory(metadata.getParent()) || !Files.isRegularFile(metadata, LinkOption.NOFOLLOW_LINKS)
@@ -195,6 +211,120 @@ final class WorldLocations {
             Path ownMetadata = directory.resolve("data/paper/metadata.dat");
             return descendants.anyMatch(metadata -> !metadata.equals(ownMetadata));
         }
+    }
+
+    static Identity legacyIdentity(Path level, String name) throws IOException {
+        if (!isRealDirectory(level)) {
+            throw new IOException("Main level path or an ancestor is missing or redirected: " + level);
+        }
+        Path legacy;
+        try (var entries = Files.newDirectoryStream(level.getParent(),
+                entry -> entry.getFileName().toString().equalsIgnoreCase(name))) {
+            var matches = entries.iterator();
+            if (!matches.hasNext()) {
+                return null;
+            }
+            legacy = matches.next();
+            if (matches.hasNext()) {
+                throw new IOException("Multiple legacy entries match " + name);
+            }
+        } catch (DirectoryIteratorException failure) {
+            throw failure.getCause();
+        }
+        String canonicalName = legacy.getFileName().toString();
+        if (legacy.equals(level) || !isRealDirectory(legacy) || !isRealFile(legacy.resolve("level.dat"))) {
+            throw new IOException("Not a standalone, unredirected legacy save: " + legacy);
+        }
+        NamespacedKey key;
+        try {
+            key = WorldCreator.name(canonicalName).key();
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Paper cannot use the legacy name: " + canonicalName, invalid);
+        }
+        Path dimension = dimensionDirectory(level, key);
+        if (dimension == null || !Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("The target dimension already exists or has an invalid key: " + key);
+        }
+        if (!hasRealExistingParent(dimension)) {
+            throw new IOException("The target dimension has a redirected or invalid ancestor: " + dimension);
+        }
+        requireNoMatchingDimension(level.resolve("dimensions"), canonicalName, dimension.getFileName().toString());
+        return new Identity(canonicalName, key, legacyUuid(legacy), legacyEnvironment(legacy));
+    }
+
+    private static UUID legacyUuid(Path legacy) throws IOException {
+        Path uid = legacy.resolve("uid.dat");
+        if (!isRealFile(uid)) {
+            throw new IOException("Missing or redirected legacy uid.dat: " + uid);
+        }
+        try (var input = new DataInputStream(Files.newInputStream(uid, LinkOption.NOFOLLOW_LINKS))) {
+            UUID uuid = new UUID(input.readLong(), input.readLong());
+            if (input.read() != -1) {
+                throw new IOException("Invalid legacy uid.dat length: " + uid);
+            }
+            return uuid;
+        }
+    }
+
+    private static boolean isRealFile(Path path) throws IOException {
+        return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && path.toRealPath().equals(path);
+    }
+
+    private static World.Environment legacyEnvironment(Path legacy) throws IOException {
+        String[] markers = {"region", "DIM-1", "DIM1"};
+        World.Environment[] environments = {World.Environment.NORMAL, World.Environment.NETHER, World.Environment.THE_END};
+        World.Environment result = null;
+        for (int index = 0; index < markers.length; index++) {
+            Path marker = legacy.resolve(markers[index]);
+            if (Files.notExists(marker, LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            Path region = index == 0 ? marker : marker.resolve("region");
+            if (result != null || !isRealDirectory(region)) {
+                throw new IOException("Ambiguous or redirected legacy terrain layout: " + legacy);
+            }
+            result = environments[index];
+        }
+        if (result == null) {
+            throw new IOException("No legacy region directory identifies the environment: " + legacy);
+        }
+        return result;
+    }
+
+    private static void requireNoMatchingDimension(Path dimensions, String name, String keyLeaf) throws IOException {
+        if (Files.notExists(dimensions, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        if (!isRealDirectory(dimensions)) {
+            throw new IOException("Dimensions tree is not a real directory: " + dimensions);
+        }
+        Files.walkFileTree(dimensions, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attributes) throws IOException {
+                if (!path.toRealPath().equals(path)) {
+                    throw new IOException("Redirected directory in the dimensions tree: " + path);
+                }
+                if (dimensions.relativize(path).getNameCount() >= 2) {
+                    requireDifferentName(path);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path path, BasicFileAttributes attributes) throws IOException {
+                if (attributes.isSymbolicLink() && dimensions.relativize(path).getNameCount() >= 2) {
+                    requireDifferentName(path);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            private void requireDifferentName(Path path) throws IOException {
+                String entry = path.getFileName().toString();
+                if (entry.equalsIgnoreCase(name) || entry.equalsIgnoreCase(keyLeaf)) {
+                    throw new IOException("A same-name entry already exists in the dimensions tree: " + path);
+                }
+            }
+        });
     }
 
     static void removeDirectory(Path directory) throws IOException {

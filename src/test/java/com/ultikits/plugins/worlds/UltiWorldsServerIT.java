@@ -32,7 +32,17 @@ class UltiWorldsServerIT {
         assertThat(server.console("worldspaperprobe storage")).isEqualTo("WorldProbe scheduled storage");
         String log = waitForProbe(server, "storage");
         server.assertNoErrors();
-        assertThat(log).contains("WorldProbe storage=verified inventory=verified legacy-worlds=verified");
+        assertThat(log).contains("WorldProbe storage=verified inventory=verified legacy-explicit-load=verified");
+    }
+
+    @Test
+    void startupConfigurationImportsTheUnrecordedLegacyWorld(RealServer server) throws IOException, InterruptedException {
+        server.assertModuleLoaded("UltiWorlds");
+        assertThat(server.console("worldspaperprobe startup")).isEqualTo("WorldProbe scheduled startup");
+        String log = waitForProbe(server, "startup");
+        server.assertNoErrors();
+        assertThat(log).contains("WorldProbe staged unrecorded legacy worlds before server enable",
+                "WorldProbe legacy-startup=verified");
     }
 
     @Test

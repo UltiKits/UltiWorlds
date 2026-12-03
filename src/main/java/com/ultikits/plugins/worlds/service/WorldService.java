@@ -626,11 +626,7 @@ public class WorldService {
             if (!Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS)) {
                 return false;
             }
-            Path parent = dimension.getParent();
-            while (parent != null && Files.notExists(parent, LinkOption.NOFOLLOW_LINKS)) {
-                parent = parent.getParent();
-            }
-            return WorldLocations.isRealDirectory(parent);
+            return WorldLocations.hasRealExistingParent(dimension);
         } catch (IOException failure) {
             logLocationFailure(creator.name(), failure);
             return false;
@@ -638,7 +634,7 @@ public class WorldService {
     }
 
     /**
-     * Load a recorded world only when its exact dimension directory still exists.
+     * Load a verified dimension or ask Paper to import a verified legacy save.
      */
     public boolean loadWorld(String name) {
         if (!isFilesystemSafeWorldName(name)) {
@@ -650,25 +646,74 @@ public class WorldService {
             return true;
         }
         try {
-            WorldLocations.Identity identity = recordedWorld(name);
-            World world = loadRecordedWorld(identity);
+            WorldLocations locations = worldLocations();
+            if (locations == null) {
+                return false;
+            }
+            WorldLocations.Identity identity = locations.lookup(name);
+            World world;
+            if (identity == null) {
+                Path level = levelDirectory();
+                WorldLocations.Identity legacy = WorldLocations.legacyIdentity(level, name);
+                if (legacy == null) {
+                    return false;
+                }
+                try {
+                    world = loadVerifiedWorld(legacy, WorldLocations.dimensionDirectory(level, legacy.key()));
+                } catch (RuntimeException failure) {
+                    throw new IOException("Paper failed to import the legacy save", failure);
+                }
+                if (world != null) {
+                    try {
+                        locations.remember(world);
+                    } catch (IOException failure) {
+                        unloadUnverifiedWorld(world);
+                        throw failure;
+                    }
+                }
+            } else {
+                world = loadRecordedWorld(requireAvailableDimension(identity));
+                if (world != null) {
+                    rememberWorld(world);
+                }
+            }
             if (world == null) {
                 return false;
             }
-            rememberWorld(world);
             getOrCreateSettings(world.getName());
             return true;
         } catch (IOException failure) {
-            logLocationFailure(name, failure);
+            plugin.getLogger().warn(failure, "Cannot verify or load world " + name + ": " + failure.getMessage());
+            return false;
+        }
+    }
+
+    public boolean hasLoadableWorld(String name) {
+        if (!isFilesystemSafeWorldName(name)) {
+            return false;
+        }
+        WorldLocations locations = worldLocations();
+        if (locations == null) {
+            return false;
+        }
+        try {
+            WorldLocations.Identity identity = locations.lookup(name);
+            if (identity == null) {
+                return WorldLocations.legacyIdentity(levelDirectory(), name) != null;
+            }
+            requireAvailableDimension(identity);
+            return true;
+        } catch (IOException failure) {
+            plugin.getLogger().warn(failure, "Cannot verify or load world " + name + ": " + failure.getMessage());
             return false;
         }
     }
 
     public boolean hasRecordedWorld(String name) {
         try {
-            return recordedWorld(name) != null;
+            return recordedWorld(name) != null || refuseDeletion(name, "no verified location record for the unloaded world");
         } catch (IOException failure) {
-            logLocationFailure(name, failure);
+            logDeletionFailure(name, failure);
             return false;
         }
     }
@@ -682,7 +727,7 @@ public class WorldService {
             List<String> names = new ArrayList<>();
             for (WorldLocations.Identity identity : locations.identities()) {
                 try {
-                    if (availableDimension(identity)) {
+                    if (dimensionProblem(identity) == null) {
                         names.add(identity.name());
                     }
                 } catch (IOException failure) {
@@ -702,27 +747,60 @@ public class WorldService {
         }
         WorldLocations locations = worldLocations();
         WorldLocations.Identity identity = locations == null ? null : locations.lookup(name);
-        return identity != null && availableDimension(identity) ? identity : null;
+        return identity == null ? null : requireAvailableDimension(identity);
     }
 
-    private boolean availableDimension(WorldLocations.Identity identity) throws IOException {
+    private String dimensionProblem(WorldLocations.Identity identity) throws IOException {
         if (!isFilesystemSafeWorldName(identity.name()) || identity.environment() == World.Environment.CUSTOM) {
-            return false;
+            return "the recorded name or environment is not supported";
         }
         Path level = levelDirectory();
         Path directory = WorldLocations.dimensionDirectory(level, identity.key());
-        return WorldLocations.isRealDirectory(directory)
-                && !WorldLocations.hasLegacyEntry(level.getParent(), identity.name(), directory)
-                && WorldLocations.matchesPaperUuid(directory, identity.uuid()) && identity.creator() != null;
+        if (!WorldLocations.isRealDirectory(directory)) {
+            return "the recorded dimension is missing or redirected: " + directory;
+        }
+        if (WorldLocations.hasLegacyEntry(level.getParent(), identity.name(), directory)) {
+            return "conflicting save layouts exist for the same world name";
+        }
+        if (!WorldLocations.matchesPaperUuid(directory, identity.uuid()) || identity.creator() == null) {
+            return "the dimension does not match its stored identity: " + identity.key();
+        }
+        return null;
+    }
+
+    private WorldLocations.Identity requireAvailableDimension(WorldLocations.Identity identity) throws IOException {
+        String problem = dimensionProblem(identity);
+        if (problem != null) {
+            throw new IOException(problem);
+        }
+        return identity;
     }
 
     private World loadRecordedWorld(WorldLocations.Identity identity) {
+        return loadVerifiedWorld(identity, null);
+    }
+
+    private World loadVerifiedWorld(WorldLocations.Identity identity, Path importedDirectory) {
         if (identity == null || Bukkit.getWorld(identity.key()) != null || Bukkit.getWorld(identity.name()) != null) {
             return null;
         }
         WorldCreator creator = identity.creator();
         World world = creator == null ? null : creator.createWorld();
-        return world != null && identity.matches(world) ? world : null;
+        if (world != null && (!identity.matches(world) || (importedDirectory != null
+                && (!importedDirectory.equals(world.getWorldFolder().toPath().toAbsolutePath().normalize())
+                || !WorldLocations.isRealDirectory(importedDirectory) || identity.environment() != world.getEnvironment())))) {
+            plugin.getLogger().warn("Paper returned a different identity or directory for " + identity.name()
+                    + "; refusing the world and unloading without saving");
+            unloadUnverifiedWorld(world);
+            return null;
+        }
+        return world;
+    }
+
+    private void unloadUnverifiedWorld(World world) {
+        if (!Bukkit.unloadWorld(world, false)) {
+            plugin.getLogger().warn("Paper refused to unload unverified world " + world.getName());
+        }
     }
 
     private WorldLocations worldLocations() {
@@ -784,7 +862,7 @@ public class WorldService {
      */
     public boolean deleteWorld(String name) {
         if (!isFilesystemSafeWorldName(name)) {
-            return false;
+            return refuseDeletion(name, "invalid world name");
         }
         if (isDeleteProtected(name)) {
             plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.delete.refused_protected"), Arg.string("world", name)));
@@ -797,19 +875,35 @@ public class WorldService {
             if (world == null) {
                 world = loadRecordedWorld(recordedWorld(name));
             }
-            if (world == null || isDeleteProtected(world.getName())) {
-                return false;
+            if (world == null) {
+                return refuseDeletion(name, "no verified world could be loaded from the location record");
+            }
+            if (isDeleteProtected(world.getName())) {
+                return refuseDeletion(name, "the canonical world name is protected");
             }
             String canonicalName = world.getName();
             Path directory = deletableDirectory(world);
             if (directory == null) {
                 return false;
             }
-            if (!unloadWorld(world, false) || !directory.equals(deletableDirectory(world))) {
+            if (!unloadWorld(world, false)) {
+                return refuseDeletion(canonicalName, "Paper refused to unload the world");
+            }
+            Path checkedDirectory = deletableDirectory(world);
+            if (checkedDirectory == null) {
                 return false;
             }
-            WorldLocations.removeDirectory(directory);
+            if (!directory.equals(checkedDirectory)) {
+                return refuseDeletion(canonicalName, "Paper's reported directory changed after unload");
+            }
+            try {
+                WorldLocations.removeDirectory(directory);
+            } catch (IOException failure) {
+                plugin.getLogger().warn(failure, incompleteDeletion(canonicalName, directory));
+                return false;
+            }
             if (!Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {
+                plugin.getLogger().warn(incompleteDeletion(canonicalName, directory));
                 return false;
             }
             WorldLocations locations = worldLocations();
@@ -820,9 +914,23 @@ public class WorldService {
             settingsCache.remove(canonicalName);
             return true;
         } catch (IOException failure) {
-            logLocationFailure(name, failure);
+            logDeletionFailure(name, failure);
             return false;
         }
+    }
+
+    private boolean refuseDeletion(String name, String reason) {
+        plugin.getLogger().warn("Refusing to delete world " + name + ": " + reason);
+        return false;
+    }
+
+    private void logDeletionFailure(String name, IOException failure) {
+        plugin.getLogger().warn(failure, "Could not complete deletion of world " + name
+                + "; settings were kept: " + failure.getMessage());
+    }
+
+    private static String incompleteDeletion(String name, Path directory) {
+        return "Deletion of world " + name + " is incomplete; settings were kept. Check " + directory;
     }
 
     private Path deletableDirectory(World world) throws IOException {
@@ -830,21 +938,34 @@ public class WorldService {
         Path container = level.getParent();
         Path directory = world.getWorldFolder().toPath().toAbsolutePath().normalize();
         String name = world.getName();
-        if (isDeleteProtected(name) || !isFilesystemSafeWorldName(name) || !WorldLocations.isRealDirectory(directory)
+        if (isDeleteProtected(name) || !isFilesystemSafeWorldName(name)
                 || level.equals(directory) || NamespacedKey.minecraft("overworld").equals(world.getKey())
                 || NamespacedKey.minecraft("the_nether").equals(world.getKey()) || NamespacedKey.minecraft("the_end").equals(world.getKey())) {
+            refuseDeletion(name, "Paper reported a default or protected world, or an invalid name");
+            return null;
+        }
+        if (!WorldLocations.isRealDirectory(directory)) {
+            refuseDeletion(name, "Paper reported a missing or redirected directory: " + directory);
             return null;
         }
         Path dimension = WorldLocations.dimensionDirectory(level, world.getKey());
         boolean currentLayout = directory.equals(dimension);
-        if ((!currentLayout && (!directory.equals(container.resolve(name))
-                || (dimension != null && !Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS))))
-                || WorldLocations.hasLegacyEntry(container, name, directory)
-                || WorldLocations.hasNestedWorld(directory)) {
+        if (!currentLayout && !directory.equals(container.resolve(name))) {
+            refuseDeletion(name, "Paper's reported directory does not match a supported save layout: " + directory);
+            return null;
+        }
+        if ((!currentLayout && dimension != null && !Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS))
+                || WorldLocations.hasLegacyEntry(container, name, directory)) {
+            refuseDeletion(name, "conflicting save layouts exist for the same world name");
+            return null;
+        }
+        if (WorldLocations.hasNestedWorld(directory)) {
+            refuseDeletion(name, "the reported directory contains a nested world: " + directory);
             return null;
         }
         for (World other : Bukkit.getWorlds()) {
             if (other != world && other.getWorldFolder().toPath().toAbsolutePath().normalize().startsWith(directory)) {
+                refuseDeletion(name, "the reported directory also contains loaded world " + other.getName());
                 return null;
             }
         }

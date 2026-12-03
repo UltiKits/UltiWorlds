@@ -562,14 +562,15 @@ class WorldCommandTest {
     class LoadUnloadCommands {
 
         @Test
-        void loadsAWorldWithVerifiedStorage() {
+        void loadsAWorldWithAVerifiedSourceWithoutRequiringALocationRecord() {
             PlayerMock player = operator();
-            when(mockWorldService.hasRecordedWorld("myworld")).thenReturn(true);
+            when(mockWorldService.hasLoadableWorld("myworld")).thenReturn(true);
             when(mockWorldService.loadWorld("myworld")).thenReturn(true);
 
             command.loadWorld(player, "myworld");
 
             verify(mockWorldService).loadWorld("myworld");
+            verify(mockWorldService, never()).hasRecordedWorld("myworld");
             assertReply(player, "worlds.world.load.success", Arg.string("world", "myworld"));
         }
 
@@ -588,7 +589,7 @@ class WorldCommandTest {
         @Test
         void knownWorldThatFailsToLoadReportsFailure() {
             PlayerMock player = operator();
-            when(mockWorldService.hasRecordedWorld("missing")).thenReturn(true);
+            when(mockWorldService.hasLoadableWorld("missing")).thenReturn(true);
 
             command.loadWorld(player, "missing");
 

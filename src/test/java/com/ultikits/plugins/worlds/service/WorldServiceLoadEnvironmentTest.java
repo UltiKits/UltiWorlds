@@ -6,6 +6,7 @@ import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.testsupport.PaperWorldMetadata;
 import com.ultikits.plugins.worlds.testsupport.SharedSqliteDatabase;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Server;
@@ -15,12 +16,16 @@ import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -28,9 +33,11 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class WorldServiceLoadEnvironmentTest {
@@ -57,6 +64,7 @@ class WorldServiceLoadEnvironmentTest {
         when(unsafe.getMainLevelName()).thenReturn("world");
         plugin = mock(UltiToolsPlugin.class);
         when(plugin.getResourceFolderPath()).thenReturn(temporary.toString());
+        when(plugin.getLogger()).thenReturn(mock(PluginLogger.class));
         config = UltiWorldsTestHelper.createDefaultConfig();
     }
 
@@ -119,9 +127,8 @@ class WorldServiceLoadEnvironmentTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"DIM-1", "DIM1", "region"})
-    void oldLayoutMarkersNeverEstablishIdentityOrEnvironment(String marker) throws Exception {
+    void refusesOldLayoutMarkersWithoutUid(String marker) throws Exception {
         Files.createDirectories(temporary.resolve(NAME).resolve(marker));
-        PaperWorldMetadata.writeUuid(dimension, UUID.randomUUID());
         var database = SharedSqliteDatabase.in(temporary);
         try (var bukkit = paper()) {
             WorldService service = service(database);
@@ -130,6 +137,119 @@ class WorldServiceLoadEnvironmentTest {
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
             assertThat(database.openAs(WorldSettings.class).getAll()).isEmpty();
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = World.Environment.class, names = {"NORMAL", "NETHER", "THE_END"})
+    void importsOnlyAfterPaperReportsTheLegacyUuidAndNewDimension(World.Environment environment) throws Exception {
+        UUID originalId = UUID.randomUUID();
+        String region = switch (environment) {
+            case NETHER -> "DIM-1/region";
+            case THE_END -> "DIM1/region";
+            default -> "region";
+        };
+        Path legacy = legacySave(originalId, region);
+        World migrated = paperWorld(environment, originalId);
+        try (var bukkit = paper()) {
+            WorldService service = service(SharedSqliteDatabase.in(temporary));
+            bukkit.when(() -> Bukkit.createWorld(any(WorldCreator.class))).thenAnswer(invocation -> {
+                WorldCreator creator = invocation.getArgument(0);
+                assertThat(creator.name()).isEqualTo(NAME);
+                assertThat(creator.key()).isEqualTo(KEY);
+                assertThat(creator.environment()).isEqualTo(environment);
+                Files.createDirectories(dimension.getParent());
+                Files.move(legacy, dimension);
+                return migrated;
+            });
+            assertThat(service.recordedWorldNames()).isEmpty();
+            assertThat(service.hasLoadableWorld(NAME)).isTrue();
+            assertThat(index).doesNotExist();
+            assertThat(service.deleteWorld(NAME)).isFalse();
+            assertThat(legacy.resolve("uid.dat")).isRegularFile();
+            bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
+
+            assertThat(service.loadWorld(NAME)).isTrue();
+            assertThat(new WorldLocations(index).lookup(NAME)).isEqualTo(
+                    new WorldLocations.Identity(NAME, KEY, originalId, environment));
+            assertThat(dimension).isDirectory();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ambiguous", "no-region", "dual-layout", "other-namespace", "bad-uid", "damaged-index"})
+    void refusesAnUnverifiableLegacySaveBeforeAskingPaper(String condition) throws Exception {
+        Path legacy = legacySave(UUID.randomUUID(), condition.equals("no-region") ? "data" : "region");
+        switch (condition) {
+            case "ambiguous" -> Files.createDirectories(legacy.resolve("DIM-1/region"));
+            case "dual-layout" -> Files.createDirectories(dimension);
+            case "other-namespace" -> Files.createDirectories(temporary.resolve("world/dimensions/custom/ARENA"));
+            case "bad-uid" -> Files.write(legacy.resolve("uid.dat"), new byte[17]);
+            case "damaged-index" -> Files.writeString(index, NAME + ".name=" + NAME);
+        }
+        try (var bukkit = paper()) {
+            assertThat(service(SharedSqliteDatabase.in(temporary)).loadWorld(NAME)).isFalse();
+            assertThat(legacy.resolve("uid.dat")).isRegularFile();
+            bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
+            verify(plugin.getLogger()).warn(any(IOException.class), contains(NAME));
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void refusesToImportThroughARedirectedTargetNamespace() throws Exception {
+        legacySave(UUID.randomUUID(), "region");
+        Files.createDirectories(dimension.getParent().getParent());
+        Files.createSymbolicLink(dimension.getParent(), Files.createDirectory(temporary.resolve("outside")));
+        try (var bukkit = paper()) {
+            assertThat(service(SharedSqliteDatabase.in(temporary)).loadWorld(NAME)).isFalse();
+            bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"recorded-uuid", "legacy-uuid", "legacy-path"})
+    void unloadsAMismatchedWorldWithoutSavingAndDoesNotRecordIt(String mismatch) throws Exception {
+        UUID originalId = UUID.randomUUID();
+        boolean recorded = mismatch.equals("recorded-uuid");
+        World world = paperWorld(World.Environment.NORMAL,
+                mismatch.equals("legacy-path") ? originalId : UUID.randomUUID());
+        byte[] before = null;
+        if (recorded) {
+            PaperWorldMetadata.writeUuid(dimension, originalId);
+            new WorldLocations(index).remember(paperWorld(World.Environment.NORMAL, originalId));
+            before = Files.readAllBytes(index);
+        } else {
+            legacySave(originalId, "region");
+        }
+        if (mismatch.equals("legacy-path")) {
+            when(world.getWorldFolder()).thenReturn(temporary.resolve(NAME).toFile());
+        }
+        var database = SharedSqliteDatabase.in(temporary);
+        try (var bukkit = paper()) {
+            bukkit.when(() -> Bukkit.createWorld(any(WorldCreator.class))).thenReturn(world);
+            bukkit.when(() -> Bukkit.unloadWorld(world, false)).thenReturn(true);
+            assertThat(service(database).loadWorld(NAME)).isFalse();
+            bukkit.verify(() -> Bukkit.unloadWorld(world, false));
+            verify(plugin.getLogger()).warn(contains("Paper returned"));
+            assertThat(database.openAs(WorldSettings.class).getAll()).isEmpty();
+            if (recorded) {
+                assertThat(Files.readAllBytes(index)).isEqualTo(before);
+            } else {
+                assertThat(index).doesNotExist();
+            }
+        }
+    }
+
+    private Path legacySave(UUID uuid, String region) throws IOException {
+        Path legacy = temporary.resolve(NAME);
+        Files.createDirectories(temporary.resolve("world"));
+        Files.createDirectories(legacy.resolve(region));
+        Files.createFile(legacy.resolve("level.dat"));
+        try (var output = new DataOutputStream(Files.newOutputStream(legacy.resolve("uid.dat")))) {
+            output.writeLong(uuid.getMostSignificantBits());
+            output.writeLong(uuid.getLeastSignificantBits());
+        }
+        return legacy;
     }
 
     @Test
