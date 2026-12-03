@@ -32,7 +32,7 @@ class UltiWorldsServerIT {
         assertThat(server.console("worldspaperprobe storage")).isEqualTo("WorldProbe scheduled storage");
         String log = waitForProbe(server, "storage");
         server.assertNoErrors();
-        assertThat(log).contains("WorldProbe storage=verified inventory=verified");
+        assertThat(log).contains("WorldProbe storage=verified inventory=verified legacy-worlds=verified");
     }
 
     @Test

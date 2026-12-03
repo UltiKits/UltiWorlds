@@ -14,6 +14,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   / 只删除 Paper 报告的准确目录，确认目录消失后才清除设置；升级前已卸载且无位置记录或新旧布局同名的存档需服主备份并人工检查。
 - `/world create` refuses to migrate an old-layout directory implicitly. Do not move or replace a running server's world directories: the module does not defend against same-name replacements between unloading and deletion.
   / `/world create` 不会顺带迁移旧存档。请勿在服务器运行期间移动或替换世界目录；模块不防御卸载至删除之间的第三方同名目录替换。
+- Paper 26.3 can migrate a legacy sibling folder on its first explicit load. Verified with `NORMAL` and `NETHER` saves: the world moves into the main save's `dimensions/` tree without changing its UUID or the saved test block. See the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
+  / Paper 26.3 显式首次加载时可迁入旧同级目录。实测 `NORMAL` 和 `NETHER`：原目录移入主存档的 `dimensions/` 树，UUID 和已保存的测试方块保持不变。
 - Back up isolated inventory data before upgrading: 6.x cannot read items newly saved by 7.x.
   / 升级前备份隔离背包数据：6.x 无法读回 7.x 新写入的物品数据。
 - From the console, named player-only commands such as `world list` now return `Unknown command, please enter /world help for help` followed by delete-only help, instead of the old in-game-only reply. Bare `world` and local-console delete confirmation are unchanged.

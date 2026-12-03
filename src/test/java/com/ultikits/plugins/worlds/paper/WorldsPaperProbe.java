@@ -9,6 +9,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -17,16 +18,24 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.logging.Level;
+import java.util.zip.ZipInputStream;
 
 public final class WorldsPaperProbe extends JavaPlugin {
     private static final String WORLD = "ultitest_arena";
+    private static final Set<String> LEGACY_FILES = Set.of("probe_normal/level.dat", "probe_normal/uid.dat",
+            "probe_normal/region/r.0.0.mca", "probe_nether/level.dat", "probe_nether/uid.dat",
+            "probe_nether/DIM-1/region/r.0.0.mca");
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
@@ -49,7 +58,7 @@ public final class WorldsPaperProbe extends JavaPlugin {
             } else {
                 verifyLegacyInventory();
                 verifyWorldStorage();
-                getLogger().info("WorldProbe storage=verified inventory=verified");
+                getLogger().info("WorldProbe storage=verified inventory=verified legacy-worlds=verified");
             }
         } catch (ReflectiveOperationException | IOException | RuntimeException | AssertionError | LinkageError failure) {
             getLogger().log(Level.SEVERE, "World probe failed", failure);
@@ -62,7 +71,7 @@ public final class WorldsPaperProbe extends JavaPlugin {
         require(getServer().getCommandMap().dispatch(getServer().getConsoleSender(), command), "dispatch " + command);
     }
 
-    private void verifyWorldStorage() throws ReflectiveOperationException {
+    private void verifyWorldStorage() throws ReflectiveOperationException, IOException {
         var framework = (UltiTools) getServer().getPluginManager().getPlugin("UltiTools");
         var module = framework.getPluginManager().getPluginList().stream()
                 .filter(candidate -> "UltiWorlds".equals(candidate.getPluginName())).findFirst().orElseThrow();
@@ -95,6 +104,52 @@ public final class WorldsPaperProbe extends JavaPlugin {
         dispatchConsole("world delete " + WORLD);
         require(Bukkit.getWorld(WORLD) == null && Files.notExists(storage), "exact world directory is gone");
         require(Files.isDirectory(getServer().getLevelDirectory()), "main world directory was preserved");
+        verifyLegacyWorldStorage(serviceType, service);
+    }
+
+    private void verifyLegacyWorldStorage(Class<?> serviceType, Object service) throws IOException, ReflectiveOperationException {
+        Path level = getServer().getLevelDirectory().toAbsolutePath().normalize();
+        Path container = level.getParent();
+        try (var resource = Objects.requireNonNull(getResource("legacy-1.21.11-worlds.zip.b64"));
+             var archive = new ZipInputStream(Base64.getMimeDecoder().wrap(resource))) {
+            for (var entry = archive.getNextEntry(); entry != null; entry = archive.getNextEntry()) {
+                require(LEGACY_FILES.contains(entry.getName()), "known legacy fixture entry");
+                Path target = container.resolve(entry.getName());
+                Files.createDirectories(target.getParent());
+                Files.copy(archive, target);
+            }
+        }
+        var load = serviceType.getMethod("loadWorld", String.class);
+        var unload = serviceType.getMethod("unloadWorld", String.class, boolean.class);
+        for (var environment : List.of(World.Environment.NORMAL, World.Environment.NETHER)) {
+            String name = "probe_" + environment.name().toLowerCase(java.util.Locale.ROOT);
+            Path oldDirectory = container.resolve(name);
+            Path newDirectory = level.resolve("dimensions/minecraft").resolve(name);
+            require(Bukkit.getWorld(name) == null && Files.notExists(newDirectory), name + " starts in the old layout only");
+            UUID originalId;
+            try (var uid = new DataInputStream(Files.newInputStream(oldDirectory.resolve("uid.dat")))) {
+                originalId = new UUID(uid.readLong(), uid.readLong());
+            }
+            require(Boolean.FALSE.equals(load.invoke(service, name)), name + " is refused before its first Paper load");
+            require(Files.isRegularFile(oldDirectory.resolve("level.dat")) && Files.notExists(newDirectory),
+                    name + " refusal leaves both storage locations unchanged");
+
+            World migrated = new WorldCreator(name).environment(environment).createWorld();
+            verifyMigratedWorld(migrated, name, environment, originalId, newDirectory);
+            require(Files.notExists(oldDirectory), name + " old sibling directory no longer exists after Paper imports it");
+            require(Boolean.TRUE.equals(load.invoke(service, name)), name + " records the migrated world while it is loaded");
+            require(Boolean.TRUE.equals(unload.invoke(service, name, true)), name + " unloads with save");
+            require(Boolean.TRUE.equals(load.invoke(service, name)), name + " reloads from its recorded location");
+            verifyMigratedWorld(Bukkit.getWorld(name), name, environment, originalId, newDirectory);
+            require(Boolean.TRUE.equals(unload.invoke(service, name, true)), name + " fixture unloaded after verification");
+        }
+    }
+
+    private static void verifyMigratedWorld(World world, String name, World.Environment environment, UUID originalId, Path path) {
+        require(world != null && world.getEnvironment() == environment && world.getUID().equals(originalId),
+                name + " preserves the environment and UUID");
+        require(world.getWorldPath().toAbsolutePath().normalize().equals(path), name + " Paper reports the dimension directory");
+        require(world.getBlockAt(0, 90, 0).getType() == Material.DIAMOND_BLOCK, name + " preserves the saved marker block");
     }
 
     private void verifyLegacyInventory() throws IOException {

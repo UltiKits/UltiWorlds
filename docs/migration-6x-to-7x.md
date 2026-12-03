@@ -1,4 +1,25 @@
-# Migrate custom messages from 6.x to 7.x
+# Migrate UltiWorlds from 6.x to 7.x
+
+## Legacy World Saves
+
+Back up the complete world container with the server stopped, including the main save and any
+separate world directories. Keep the backup until after checking the migrated data.
+
+In a test copy, Paper 26.3 build 258 migrated Paper 1.21.11 custom `NORMAL` and `NETHER` saves on
+the first explicit load with the original world name and environment. The old sibling directory
+disappeared, and Paper reported `<main-save>/dimensions/minecraft/<world-name>` for these worlds.
+The environment, world UUID and a saved test block all remained unchanged. Paper loads the existing
+save; UltiWorlds does not perform this import.
+
+If a world was already unloaded before the upgrade and has no UltiWorlds location record, first use
+a trusted Paper-compatible world loader on a backup copy to load the existing save by its original
+name and environment. Verify the UUID, environment and saved terrain before using the live copy.
+After the migrated world is loaded and verified, run `/world load <name>` in game to record its
+location in UltiWorlds before unloading it. Do not use `/world create` to import a legacy save, or
+move/delete directories to bypass a refusal. If both layouts have a same-name entry, UltiWorlds
+refuses to proceed; inspect and resolve the ambiguity offline from backups before continuing.
+
+## Custom Messages
 
 Move edited values from the old language catalogue to `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`.
 Use the new key and named arguments shown in `src/main/resources/messages/`, convert styles to MiniMessage, then run `/ul reload UltiWorlds`.

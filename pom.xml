@@ -319,6 +319,8 @@
                                                         fullpath="plugin.yml"/>
                                             <zipfileset file="${project.basedir}/src/test/resources/paper/legacy-6.3.0-inventory.b64"
                                                         fullpath="legacy-6.3.0-inventory.b64"/>
+                                            <zipfileset file="${project.basedir}/src/test/resources/paper/legacy-1.21.11-worlds.zip.b64"
+                                                        fullpath="legacy-1.21.11-worlds.zip.b64"/>
                                         </jar>
                                     </target>
                                 </configuration>
