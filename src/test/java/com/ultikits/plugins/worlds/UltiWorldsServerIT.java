@@ -32,6 +32,7 @@ class UltiWorldsServerIT {
         assertThat(server.console("worldspaperprobe storage")).isEqualTo("WorldProbe scheduled storage");
         String log = waitForProbe(server, "storage");
         assertThat(log).contains("WorldProbe storage=verified inventory=verified legacy-explicit-load=verified");
+        assertThat(log).contains("WorldProbe wizard-open-existing=verified");
         assertThat(log).contains("WorldProbe recreated save with a new UUID after manual removal");
         String prefix = PROBE_PREFIX + "reloaded retained save from ";
         String retainedPath = log.lines().filter(line -> line.contains(prefix))

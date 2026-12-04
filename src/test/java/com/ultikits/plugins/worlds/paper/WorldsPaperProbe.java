@@ -119,9 +119,15 @@ public final class WorldsPaperProbe extends JavaPlugin {
             verifyLegacyWorldStorage(serviceType, service, LEGACY_STARTUP, World.Environment.NORMAL, LEGACY_NORMAL_UUID, true);
             return;
         }
-        World world = (World) serviceType.getMethod("createWorld", String.class, World.Environment.class,
-                        WorldType.class, Boolean.class, String.class)
-                .invoke(service, WORLD, World.Environment.NORMAL, WorldType.FLAT, false, "77");
+        var wizardCreate = serviceType.getMethod("createWorld", String.class, World.Environment.class,
+                WorldType.class, Boolean.class, String.class);
+        var created = wizardCreate.invoke(service, WORLD, World.Environment.NORMAL, WorldType.FLAT, false, "77");
+        require(created != null, "world creation returns a result");
+        var resultType = created.getClass();
+        var resultWorld = resultType.getMethod("world");
+        var openedExisting = resultType.getMethod("openedExisting");
+        require(Boolean.FALSE.equals(openedExisting.invoke(created)), "new save is reported as created");
+        World world = (World) resultWorld.invoke(created);
         require(world != null, "create the temporary world");
         Path storage = world.getWorldPath().toAbsolutePath().normalize();
         Path dimensions = getServer().getLevelDirectory().toAbsolutePath().normalize().resolve("dimensions");
@@ -173,8 +179,18 @@ public final class WorldsPaperProbe extends JavaPlugin {
         require(storage.equals(reopened.getWorldPath().toAbsolutePath().normalize()), "reopened the exact retained path");
         require(reopened.getBlockAt(0, 90, 0).getType() == Material.EMERALD_BLOCK, "confirmed removal saved the last block change");
         require(settings.query().where("world_name").eq(WORLD).first() != null, "reload recreates the settings row");
+        long savedSeed = reopened.getSeed();
         require(Bukkit.unloadWorld(reopened, true), "unload the reopened save");
         getLogger().info("WorldProbe reloaded retained save from " + storage);
+        var existing = wizardCreate.invoke(service, WORLD, World.Environment.NORMAL, WorldType.NORMAL, true,
+                Long.toString(savedSeed + 1));
+        require(existing != null && Boolean.TRUE.equals(openedExisting.invoke(existing)), "wizard reports the existing save");
+        World opened = (World) resultWorld.invoke(existing);
+        require(opened != null && uuid.equals(opened.getUID()) && savedSeed == opened.getSeed(),
+                "wizard opens the original UUID and seed despite different options");
+        require(opened.getBlockAt(0, 90, 0).getType() == Material.EMERALD_BLOCK, "wizard opens the original terrain");
+        require(Bukkit.unloadWorld(opened, true), "unload the save reopened by the wizard");
+        getLogger().info("WorldProbe wizard-open-existing=verified");
         verifyReplacementAfterManualRemoval(serviceType, service, storage, index, uuid);
         verifyLegacyWorldStorage(serviceType, service, LEGACY_EXPLICIT, World.Environment.NETHER, LEGACY_NETHER_UUID, false);
     }
