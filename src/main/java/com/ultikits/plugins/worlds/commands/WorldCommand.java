@@ -137,13 +137,7 @@ public class WorldCommand extends BaseCommandExecutor {
             return;
         }
         
-        messages.send(player, messages.key("worlds.world.create.creating"), Arg.string("world", name));
-        
-        if (worldService.createWorld(name, World.Environment.NORMAL, WorldType.NORMAL, null)) {
-            messages.send(player, messages.key("worlds.world.create.success"), Arg.string("world", name));
-        } else {
-            messages.send(player, messages.key("worlds.world.create.failed"));
-        }
+        createWorldWithEnvironment(player, name, World.Environment.NORMAL);
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
@@ -164,12 +158,16 @@ public class WorldCommand extends BaseCommandExecutor {
             return;
         }
         
-        messages.send(player, messages.key("worlds.world.create.creating"), Arg.string("world", name));
-        
-        if (worldService.createWorld(name, environment, WorldType.NORMAL, null)) {
-            messages.send(player, messages.key("worlds.world.create.success"), Arg.string("world", name));
-        } else {
-            messages.send(player, messages.key("worlds.world.create.failed"));
+        createWorldWithEnvironment(player, name, environment);
+    }
+
+    private void createWorldWithEnvironment(Player player, String name, World.Environment environment) {
+        Arg world = Arg.string("world", name);
+        messages.send(player, messages.key("worlds.world.create.creating"), world);
+        switch (worldService.createWorld(name, environment, WorldType.NORMAL, null)) {
+            case CREATED -> messages.send(player, messages.key("worlds.world.create.success"), world);
+            case OPENED_EXISTING -> messages.send(player, messages.key("worlds.world.create.opened_existing"), world);
+            case FAILED -> messages.send(player, messages.key("worlds.world.create.failed"));
         }
     }
     
@@ -187,9 +185,14 @@ public class WorldCommand extends BaseCommandExecutor {
             messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", name));
             return;
         }
-        if (Bukkit.getWorld(name) == null && !worldService.hasLoadableWorld(name)) {
-            messages.send(player, messages.key("worlds.world.storage_unverified"), Arg.string("world", name));
-            return;
+        if (Bukkit.getWorld(name) == null) {
+            WorldService.LoadAvailability availability = worldService.loadAvailability(name);
+            if (availability != WorldService.LoadAvailability.AVAILABLE) {
+                var reply = availability == WorldService.LoadAvailability.MISSING
+                        ? messages.key("worlds.world.load.save_missing") : messages.key("worlds.world.storage_unverified");
+                messages.send(player, reply, Arg.string("world", name));
+                return;
+            }
         }
 
         if (worldService.loadWorld(name)) {

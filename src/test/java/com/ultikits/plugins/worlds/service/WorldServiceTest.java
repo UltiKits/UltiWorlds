@@ -563,17 +563,17 @@ class WorldServiceTest {
     class CreateWorldTests {
 
         @Test
-        @DisplayName("createWorld with generator should return false when world already exists")
+        @DisplayName("createWorld with generator should refuse an already loaded world")
         void createWorldAlreadyExists() {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
                 World existingWorld = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("existing")).thenReturn(existingWorld);
                 when(existingWorld.getName()).thenReturn("existing");
 
-                boolean result = worldService.createWorld("existing",
+                var result = worldService.createWorld("existing",
                         World.Environment.NORMAL, WorldType.NORMAL, null);
 
-                assertThat(result).isFalse();
+                assertThat(result).isEqualTo(WorldService.CreateResult.FAILED);
             }
         }
 
@@ -596,10 +596,10 @@ class WorldServiceTest {
         @DisplayName("createWorld with generator should refuse a name outside the legal world-name form")
         void createWorldRejectsAnIllegalName() {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                boolean result = worldService.createWorld("bad/name",
+                var result = worldService.createWorld("bad/name",
                         World.Environment.NORMAL, WorldType.NORMAL, null);
 
-                assertThat(result).isFalse();
+                assertThat(result).isEqualTo(WorldService.CreateResult.FAILED);
                 bukkit.verify(() -> Bukkit.getWorld(anyString()), never());
             }
         }

@@ -118,7 +118,8 @@ class WorldServiceLoadEnvironmentTest {
             });
             Files.createDirectories(dimension.getParent());
 
-            assertThat(service.createWorld(NAME, World.Environment.THE_END, WorldType.FLAT, (String) null)).isTrue();
+            assertThat(service.createWorld(NAME, World.Environment.THE_END, WorldType.FLAT, null))
+                    .isEqualTo(WorldService.CreateResult.CREATED);
             assertThat(new WorldLocations(index).lookup(NAME).uuid()).isEqualTo(world.getUID());
             PaperWorldMetadata.writeUuid(dimension, world.getUID());
 
@@ -167,7 +168,7 @@ class WorldServiceLoadEnvironmentTest {
                 return migrated;
             });
             assertThat(service.recordedWorldNames()).isEmpty();
-            assertThat(service.hasLoadableWorld(NAME)).isTrue();
+            assertThat(service.loadAvailability(NAME)).isEqualTo(WorldService.LoadAvailability.AVAILABLE);
             assertThat(index).doesNotExist();
             assertThat(service.deleteWorld(NAME)).isEmpty();
             assertThat(legacy.resolve("uid.dat")).isRegularFile();
@@ -284,7 +285,7 @@ class WorldServiceLoadEnvironmentTest {
         try (var bukkit = paper()) {
             WorldService service = service(SharedSqliteDatabase.in(temporary));
 
-            assertThat(service.hasLoadableWorld(NAME)).isFalse();
+            assertThat(service.loadAvailability(NAME)).isEqualTo(WorldService.LoadAvailability.UNVERIFIED);
             assertThat(service.loadWorld(NAME)).isFalse();
             verify(plugin.getLogger(), times(2)).warn(warning);
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());

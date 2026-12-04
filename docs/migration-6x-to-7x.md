@@ -30,8 +30,12 @@ worlds, and recursive deletion cannot be undone. If permanent deletion is intend
 back up the world, and manually remove the directory reported by Paper. UltiWorlds keeps the location
 record: to reopen the retained save, run `/world load <name>` in game. UltiWorlds checks the recorded
 UUID and environment, creates a fresh settings row, and does not put the world back in `load_worlds_on_start`.
-If the directory was manually removed or the identity differs, the load is refused and the server log
-explains why. If removal could not finish, the log identifies which records to check before restarting.
+If the recorded directory is verifiably gone, `/world load` explains that the save is missing and
+suggests `/world create <name>`. Successful recreation replaces the old location record with the new
+world's UUID. A UUID mismatch or redirected path still blocks both loading and same-name creation;
+inspect the save offline rather than trying to recreate it. If `/world create` opens a verified
+existing save instead, it reports that seed and world type options did not take effect. If removal
+could not finish, the log identifies which records to check before restarting.
 
 ## Custom Messages
 

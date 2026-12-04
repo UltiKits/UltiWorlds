@@ -106,7 +106,7 @@ class WorldCommandConsoleDeleteTest {
         assertThat(Files.readAllBytes(region)).isEqualTo(saved);
         assertThat(console.lines.getLast()).isEqualTo("World " + WORLD
                 + " was unloaded and removed from UltiWorlds management. The save remains at " + path(WORLD)
-                + ". Run /world load " + WORLD + " to reload it. To delete it permanently, stop the server and remove that directory manually.");
+                + ". Run /world load " + WORLD + " in game to reload it. To delete it permanently, stop the server and remove that directory manually.");
     }
 
     @Test
@@ -118,7 +118,7 @@ class WorldCommandConsoleDeleteTest {
 
         assertUnloadedWithSave();
         assertThat(console.lines.getLast()).isEqualTo("世界 " + WORLD
-                + " 已卸载并移出 UltiWorlds 管理。存档仍在 " + path(WORLD) + "。可用 /world load " + WORLD
+                + " 已卸载并移出 UltiWorlds 管理。存档仍在 " + path(WORLD) + "。可在游戏内执行 /world load " + WORLD
                 + " 重新加载。如需彻底删除，请停服后手动删除该目录。");
     }
 
@@ -157,6 +157,7 @@ class WorldCommandConsoleDeleteTest {
         UUID uuid = saved.getUID();
         PaperWorldMetadata.writeUuid(path(WORLD), uuid);
         assertThat(worlds.loadWorld(WORLD)).isTrue();
+        assertThat(worlds.changeSettings(WORLD, settings -> settings.setProtectBreak(true)).isProtectBreak()).isTrue();
         storage.reopenOnCreate(WORLD);
         request(WORLD);
         request(WORLD);
@@ -170,7 +171,92 @@ class WorldCommandConsoleDeleteTest {
                 player, Arg.string("world", WORLD)));
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(server.getWorld(WORLD).getUID()).isEqualTo(uuid);
+        assertThat(worlds.getOrCreateSettings(WORLD).isProtectBreak()).isFalse();
         assertThat(config.getLoadWorldsOnStart()).doesNotContain(WORLD);
+    }
+
+    @Test
+    void aManuallyRemovedSaveCanBeRecreatedWithTheSameNameAndANewRecord() throws IOException {
+        UUID original = removeRecordedWorld();
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        storage.mountOnCreate();
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        assertThat(server.dispatchCommand(player, "world create " + WORLD)).isTrue();
+
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.creating"),
+                player, Arg.string("world", WORLD)));
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.success"),
+                player, Arg.string("world", WORLD)));
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        UUID replacement = server.getWorld(WORLD).getUID();
+        assertThat(replacement).isNotEqualTo(original);
+        assertThat(Files.readString(locationIndex())).contains(WORLD + ".uuid=" + replacement).doesNotContain(original.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void aMissingSaveGetsAnExplicitLoadReplyWithoutCreatingAnything(String language) throws IOException {
+        removeRecordedWorld();
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        storage.mountOnCreate();
+        byte[] previous = Files.readAllBytes(locationIndex());
+        UltiTools.getInstance().getConfig().set("language", language);
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
+
+        String expected = language.equals("zh") ? "世界 " + WORLD + " 的存档已不在。可用 /world create " + WORLD + " 新建世界。"
+                : "The saved world " + WORLD + " is no longer on disk. Use /world create " + WORLD + " to create a new world.";
+        assertThat(PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage())).isEqualTo(expected);
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(path(WORLD)).doesNotExist();
+        assertThat(Files.readAllBytes(locationIndex())).isEqualTo(previous);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void creatingOverAVerifiedSaveReportsThatTheExistingSaveWasOpened(String language) throws IOException {
+        UUID original = removeRecordedWorld();
+        storage.reopenOnCreate(WORLD);
+        UltiTools.getInstance().getConfig().set("language", language);
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        String commandLine = "world create " + WORLD + (language.equals("zh") ? " NORMAL" : "");
+        assertThat(server.dispatchCommand(player, commandLine)).isTrue();
+
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.creating"),
+                player, Arg.string("world", WORLD)));
+        String expected = language.equals("zh") ? "已打开世界 " + WORLD + " 的现有存档，种子和世界类型参数未生效。"
+                : "Opened the existing save for world " + WORLD + ". Seed and world type options did not take effect.";
+        assertThat(PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage())).isEqualTo(expected);
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        assertThat(server.getWorld(WORLD).getUID()).isEqualTo(original);
+    }
+
+    @Test
+    void aReplacementSaveWithADifferentUuidIsNeitherLoadedNorOverwritten() throws IOException {
+        removeRecordedWorld();
+        byte[] previous = Files.readAllBytes(locationIndex());
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        PaperWorldMetadata.writeUuid(path(WORLD), UUID.randomUUID());
+        storage.mountOnCreate();
+        byte[] replacement = Files.readAllBytes(path(WORLD).resolve("data/paper/metadata.dat"));
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.storage_unverified"),
+                player, Arg.string("world", WORLD)));
+        assertThat(server.dispatchCommand(player, "world create " + WORLD)).isTrue();
+        player.nextComponentMessage();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.failed"), player));
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(Files.readAllBytes(path(WORLD).resolve("data/paper/metadata.dat"))).isEqualTo(replacement);
+        assertThat(Files.readAllBytes(locationIndex())).isEqualTo(previous);
     }
 
     @ParameterizedTest
@@ -272,7 +358,10 @@ class WorldCommandConsoleDeleteTest {
     }
 
     @Test
-    void aSecondRepeatAfterSuccessDoesNothing() {
+    void aSecondRepeatAfterSuccessStartsANewConfirmationForTheVerifiedSave() throws IOException {
+        UUID uuid = server.getWorld(WORLD).getUID();
+        PaperWorldMetadata.writeUuid(path(WORLD), uuid);
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
         request(WORLD);
         storage.advanceMillis(1_000);
         request(WORLD);
@@ -280,7 +369,8 @@ class WorldCommandConsoleDeleteTest {
         console.lines.clear();
         storage.advanceMillis(1_000);
         request(WORLD);
-        assertThat(console.lines).containsExactly(unverified(WORLD));
+        assertThat(console.lines).containsExactly(confirmation(WORLD));
+        assertUnloadedWithSave();
     }
 
     @Test
@@ -355,6 +445,20 @@ class WorldCommandConsoleDeleteTest {
     private void assertUnloadedWithSave() {
         assertThat(server.getWorld(WORLD)).isNull();
         assertThat(path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
+    }
+
+    private UUID removeRecordedWorld() throws IOException {
+        UUID uuid = server.getWorld(WORLD).getUID();
+        PaperWorldMetadata.writeUuid(path(WORLD), uuid);
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
+        request(WORLD);
+        request(WORLD);
+        assertUnloadedWithSave();
+        return uuid;
+    }
+
+    private Path locationIndex() {
+        return Path.of(config.getUltiToolsPlugin().getResourceFolderPath(), "world-locations.properties");
     }
 
     private void mount(String name) throws IOException {

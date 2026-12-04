@@ -20,6 +20,8 @@ import org.bukkit.WorldType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -254,6 +256,31 @@ class WorldServiceWorldStorageTest {
     }
 
     @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void aMissingLeafUnderARedirectedAncestorIsNotAnExpiredRecord() throws IOException {
+        UltiWorldsTestHelper.useLanguage("en");
+        Path namespace = temporary.resolve("lobby/dimensions/custom");
+        Files.createDirectories(namespace.getParent());
+        Files.createSymbolicLink(namespace, Files.createDirectory(temporary.resolve("outside")));
+        Path recorded = namespace.resolve("arena");
+        World world = loadedWorld("arena", recorded.toFile());
+        when(world.getKey()).thenReturn(new NamespacedKey("custom", "arena"));
+        when(world.getUID()).thenReturn(UUID.randomUUID());
+        when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
+        new WorldLocations(temporary.resolve("world-locations.properties")).remember(world);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            bukkit.when(Bukkit::getUnsafe).thenReturn(mock(UnsafeValues.class));
+            assertThat(worldService.loadWorld("arena")).isFalse();
+            assertThat(worldService.createWorld("arena", World.Environment.NORMAL, WorldType.NORMAL, null))
+                    .isEqualTo(WorldService.CreateResult.FAILED);
+            bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
+        }
+        verify(logger).warn(any(IOException.class), eq("Cannot verify or load world arena: the recorded dimension is not a verifiable directory or is redirected: " + recorded));
+        assertThat(namespace).isSymbolicLink();
+    }
+
+    @Test
     void aFailedSettingsDeleteLogsExactlyWhichRemovalStepsCompleted() throws IOException {
         UltiWorldsTestHelper.useLanguage("en");
         File folder = worldFolderWithARegionFile("lobby/dimensions/minecraft/arena");
@@ -283,7 +310,8 @@ class WorldServiceWorldStorageTest {
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(Bukkit::getServer).thenReturn(server);
             bukkit.when(Bukkit::getUnsafe).thenReturn(unsafe);
-            assertThat(worldService.createWorld("arena", World.Environment.NORMAL, WorldType.NORMAL, null)).isFalse();
+            assertThat(worldService.createWorld("arena", World.Environment.NORMAL, WorldType.NORMAL, null))
+                    .isEqualTo(WorldService.CreateResult.FAILED);
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
         }
         assertThat(oldWorld).isDirectory();

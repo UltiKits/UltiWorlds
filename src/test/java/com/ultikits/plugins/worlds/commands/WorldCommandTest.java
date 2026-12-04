@@ -449,7 +449,7 @@ class WorldCommandTest {
                 PlayerMock player = operator();
                 player.addAttachment(framework, "ultiworlds.admin.create", true);
                 when(mockWorldService.createWorld("new_world", World.Environment.NORMAL,
-                        org.bukkit.WorldType.NORMAL, null)).thenReturn(true);
+                        org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.CREATED);
 
                 command.createWorld(player, "new_world");
 
@@ -497,7 +497,7 @@ class WorldCommandTest {
                 PlayerMock player = operator();
                 player.addAttachment(framework, "ultiworlds.admin.create", true);
                 when(mockWorldService.createWorld("failed", World.Environment.NORMAL,
-                        org.bukkit.WorldType.NORMAL, null)).thenReturn(false);
+                        org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.FAILED);
 
                 command.createWorld(player, "failed");
 
@@ -511,7 +511,7 @@ class WorldCommandTest {
             PlayerMock player = operator();
             player.addAttachment(framework, "ultiworlds.admin.create", true);
             when(mockWorldService.createWorld("nether_world", World.Environment.NETHER,
-                    org.bukkit.WorldType.NORMAL, null)).thenReturn(true);
+                    org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.CREATED);
 
             command.createWorldWithType(player, "nether_world", "NETHER");
 
@@ -549,7 +549,7 @@ class WorldCommandTest {
             PlayerMock player = operator();
             player.addAttachment(framework, "ultiworlds.admin.create", true);
             when(mockWorldService.createWorld("failed", World.Environment.NORMAL,
-                    org.bukkit.WorldType.NORMAL, null)).thenReturn(false);
+                    org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.FAILED);
 
             command.createWorldWithType(player, "failed", "NORMAL");
 
@@ -564,7 +564,7 @@ class WorldCommandTest {
         @Test
         void loadsAWorldWithAVerifiedSourceWithoutRequiringALocationRecord() {
             PlayerMock player = operator();
-            when(mockWorldService.hasLoadableWorld("myworld")).thenReturn(true);
+            when(mockWorldService.loadAvailability("myworld")).thenReturn(WorldService.LoadAvailability.AVAILABLE);
             when(mockWorldService.loadWorld("myworld")).thenReturn(true);
 
             command.loadWorld(player, "myworld");
@@ -589,7 +589,7 @@ class WorldCommandTest {
         @Test
         void knownWorldThatFailsToLoadReportsFailure() {
             PlayerMock player = operator();
-            when(mockWorldService.hasLoadableWorld("missing")).thenReturn(true);
+            when(mockWorldService.loadAvailability("missing")).thenReturn(WorldService.LoadAvailability.AVAILABLE);
 
             command.loadWorld(player, "missing");
 
@@ -600,6 +600,7 @@ class WorldCommandTest {
         @Test
         void unverifiedWorldDoesNotReachTheLoader() {
             PlayerMock player = operator();
+            when(mockWorldService.loadAvailability("ghost_world")).thenReturn(WorldService.LoadAvailability.UNVERIFIED);
 
             command.loadWorld(player, "ghost_world");
 

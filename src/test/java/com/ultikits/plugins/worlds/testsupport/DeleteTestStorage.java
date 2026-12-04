@@ -97,6 +97,14 @@ public final class DeleteTestStorage implements AutoCloseable {
         });
     }
 
+    public void mountOnCreate() {
+        shim.when(() -> Bukkit.createWorld(any(WorldCreator.class))).thenAnswer(call -> {
+            WorldCreator creator = call.getArgument(0);
+            mount(creator.name());
+            return server.getWorld(creator.name());
+        });
+    }
+
     @Override
     public void close() throws IllegalAccessException {
         shim.close();

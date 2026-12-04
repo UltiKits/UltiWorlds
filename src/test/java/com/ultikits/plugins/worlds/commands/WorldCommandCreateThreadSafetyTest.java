@@ -86,7 +86,7 @@ class WorldCommandCreateThreadSafetyTest {
             WorldCreator creator = new WorldCreator(name);
             creator.environment(environment);
             creator.type(type);
-            return creator.createWorld() != null;
+            return creator.createWorld() != null ? WorldService.CreateResult.CREATED : WorldService.CreateResult.FAILED;
         });
 
         player = UltiWorldsTestHelper.createMockPlayer("ThreadSafetyProbe", UUID.randomUUID());

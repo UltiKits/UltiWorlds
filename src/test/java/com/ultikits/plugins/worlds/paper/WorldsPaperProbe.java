@@ -175,7 +175,32 @@ public final class WorldsPaperProbe extends JavaPlugin {
         require(settings.query().where("world_name").eq(WORLD).first() != null, "reload recreates the settings row");
         require(Bukkit.unloadWorld(reopened, true), "unload the reopened save");
         getLogger().info("WorldProbe reloaded retained save from " + storage);
+        verifyReplacementAfterManualRemoval(serviceType, service, storage, index, uuid);
         verifyLegacyWorldStorage(serviceType, service, LEGACY_EXPLICIT, World.Environment.NETHER, LEGACY_NETHER_UUID, false);
+    }
+
+    private void verifyReplacementAfterManualRemoval(Class<?> serviceType, Object service, Path storage, Path index,
+                                                     UUID originalId) throws IOException, ReflectiveOperationException {
+        Path backup = getServer().getLevelDirectory().resolve("world-probe-removed-save");
+        Files.move(storage, backup);
+        var availability = (Enum<?>) serviceType.getMethod("loadAvailability", String.class).invoke(service, WORLD);
+        require(availability.name().equals("MISSING"), "manually removed save is classified as missing");
+        require(Boolean.FALSE.equals(serviceType.getMethod("loadWorld", String.class).invoke(service, WORLD)),
+                "UltiWorlds refuses to load the missing save");
+        require(Files.notExists(storage), "load did not recreate the missing directory");
+
+        var result = (Enum<?>) serviceType.getMethod("createWorld", String.class, World.Environment.class,
+                        WorldType.class, String.class).invoke(service, WORLD, World.Environment.NORMAL, WorldType.FLAT, null);
+        require(result.name().equals("CREATED"), "UltiWorlds creates a new save under the same name");
+        World replacement = Bukkit.getWorld(WORLD);
+        require(replacement != null && !originalId.equals(replacement.getUID()), "replacement world has a new UUID");
+        require(replacement.getWorldPath().toAbsolutePath().normalize().equals(storage), "replacement uses the original path");
+        String locations = Files.readString(index);
+        require(locations.contains(WORLD + ".uuid=" + replacement.getUID()) && !locations.contains(originalId.toString()),
+                "location record now holds the replacement UUID");
+        require(Files.isRegularFile(backup.resolve("world-probe.marker")), "manually moved save is still intact");
+        require(Bukkit.unloadWorld(replacement, true), "unload the replacement save");
+        getLogger().info("WorldProbe recreated save with a new UUID after manual removal");
     }
 
     private void verifyLegacyWorldStorage(Class<?> serviceType, Object service, String name, World.Environment environment,

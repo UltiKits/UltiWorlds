@@ -33,14 +33,15 @@ class UltiWorldsServerIT {
         String log = waitForProbe(server, "storage");
         server.assertNoErrors();
         assertThat(log).contains("WorldProbe storage=verified inventory=verified legacy-explicit-load=verified");
+        assertThat(log).contains("WorldProbe recreated save with a new UUID after manual removal");
         String prefix = PROBE_PREFIX + "reloaded retained save from ";
         String retainedPath = log.lines().filter(line -> line.contains(prefix))
                 .map(line -> line.substring(line.indexOf(prefix) + prefix.length())).findFirst().orElseThrow();
         assertThat(log).containsAnyOf(
                 "World ultitest_arena was unloaded and removed from UltiWorlds management. The save remains at " + retainedPath
-                        + ". Run /world load ultitest_arena to reload it. To delete it permanently, stop the server and remove that directory manually.",
+                        + ". Run /world load ultitest_arena in game to reload it. To delete it permanently, stop the server and remove that directory manually.",
                 "世界 ultitest_arena 已卸载并移出 UltiWorlds 管理。存档仍在 " + retainedPath
-                        + "。可用 /world load ultitest_arena 重新加载。如需彻底删除，请停服后手动删除该目录。");
+                        + "。可在游戏内执行 /world load ultitest_arena 重新加载。如需彻底删除，请停服后手动删除该目录。");
     }
 
     @Test

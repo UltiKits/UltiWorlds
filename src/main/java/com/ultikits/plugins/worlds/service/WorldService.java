@@ -39,6 +39,11 @@ import java.util.function.Consumer;
  */
 @Service
 public class WorldService {
+    private static final String DIMENSION_MISSING = "dimension_missing";
+
+    public enum CreateResult { CREATED, OPENED_EXISTING, FAILED }
+
+    public enum LoadAvailability { AVAILABLE, MISSING, UNVERIFIED }
     
     @Autowired
     private Messages messages;
@@ -554,7 +559,7 @@ public class WorldService {
         }
         
         WorldCreator creator = new WorldCreator(name);
-        if (!canCreateAt(creator, environment)) {
+        if (creationMode(creator, environment) == CreateResult.FAILED) {
             return null;
         }
         creator.environment(environment);
@@ -584,18 +589,19 @@ public class WorldService {
     /**
      * Create a new world.
      */
-    public boolean createWorld(String name, World.Environment environment, WorldType type, String generator) {
+    public CreateResult createWorld(String name, World.Environment environment, WorldType type, String generator) {
         if (!WorldCreateConversation.WORLD_NAME_PATTERN.matcher(name).matches()) {
-            return false;
+            return CreateResult.FAILED;
         }
 
         if (Bukkit.getWorld(name) != null) {
-            return false;
+            return CreateResult.FAILED;
         }
         
         WorldCreator creator = new WorldCreator(name);
-        if (!canCreateAt(creator, environment)) {
-            return false;
+        CreateResult result = creationMode(creator, environment);
+        if (result == CreateResult.FAILED) {
+            return result;
         }
         creator.environment(environment);
         creator.type(type);
@@ -608,30 +614,36 @@ public class WorldService {
         if (world != null) {
             rememberWorld(world);
             getOrCreateSettings(world.getName());
-            return true;
+            return result;
         }
-        return false;
+        return CreateResult.FAILED;
     }
 
-    private boolean canCreateAt(WorldCreator creator, World.Environment environment) {
+    private CreateResult creationMode(WorldCreator creator, World.Environment environment) {
         try {
             Path level = levelDirectory();
             Path dimension = WorldLocations.dimensionDirectory(level, creator.key());
             if (dimension == null || Bukkit.getWorld(creator.key()) != null
                     || WorldLocations.hasLegacyEntry(level.getParent(), creator.name(), null)) {
-                return false;
+                return CreateResult.FAILED;
             }
-            WorldLocations.Identity recorded = recordedWorld(creator.name());
+            WorldLocations locations = worldLocations();
+            WorldLocations.Identity recorded = locations == null ? null : locations.lookup(creator.name());
             if (recorded != null) {
-                return creator.key().equals(recorded.key()) && recorded.environment() == environment;
+                Rejection problem = dimensionProblem(recorded, level);
+                if (problem == null) {
+                    return creator.key().equals(recorded.key()) && recorded.environment() == environment
+                            ? CreateResult.OPENED_EXISTING : CreateResult.FAILED;
+                }
+                if (!DIMENSION_MISSING.equals(problem.reason)) {
+                    throw problem;
+                }
             }
-            if (!Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS)) {
-                return false;
-            }
-            return WorldLocations.hasRealExistingParent(dimension);
+            return Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS) && WorldLocations.hasRealExistingParent(dimension)
+                    ? CreateResult.CREATED : CreateResult.FAILED;
         } catch (IOException failure) {
             logLocationFailure(creator.name(), failure);
-            return false;
+            return CreateResult.FAILED;
         }
     }
 
@@ -691,24 +703,25 @@ public class WorldService {
         }
     }
 
-    public boolean hasLoadableWorld(String name) {
+    public LoadAvailability loadAvailability(String name) {
         if (!isFilesystemSafeWorldName(name)) {
-            return false;
+            return LoadAvailability.UNVERIFIED;
         }
         WorldLocations locations = worldLocations();
         if (locations == null) {
-            return false;
+            return LoadAvailability.UNVERIFIED;
         }
         try {
             WorldLocations.Identity identity = locations.lookup(name);
             if (identity == null) {
-                return legacyIdentityForLoad(levelDirectory(), name) != null;
+                return legacyIdentityForLoad(levelDirectory(), name) != null ? LoadAvailability.AVAILABLE : LoadAvailability.UNVERIFIED;
             }
             requireAvailableDimension(identity);
-            return true;
+            return LoadAvailability.AVAILABLE;
         } catch (IOException failure) {
             logStorageFailure("load_failed", name, failure);
-            return false;
+            return failure instanceof Rejection rejection && DIMENSION_MISSING.equals(rejection.reason)
+                    ? LoadAvailability.MISSING : LoadAvailability.UNVERIFIED;
         }
     }
 
@@ -742,7 +755,7 @@ public class WorldService {
             List<String> names = new ArrayList<>();
             for (WorldLocations.Identity identity : locations.identities()) {
                 try {
-                    if (dimensionProblem(identity) == null) {
+                    if (dimensionProblem(identity, levelDirectory()) == null) {
                         names.add(identity.name());
                     }
                 } catch (IOException failure) {
@@ -765,17 +778,20 @@ public class WorldService {
         return identity == null ? null : requireAvailableDimension(identity);
     }
 
-    private Rejection dimensionProblem(WorldLocations.Identity identity) throws IOException {
-        if (!isFilesystemSafeWorldName(identity.name()) || identity.environment() == World.Environment.CUSTOM) {
+    private Rejection dimensionProblem(WorldLocations.Identity identity, Path level) throws IOException {
+        if (!isFilesystemSafeWorldName(identity.name())) {
             return new Rejection("unsupported_record");
         }
-        Path level = levelDirectory();
         Path directory = WorldLocations.dimensionDirectory(level, identity.key());
-        if (directory != null && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {
-            return new Rejection("dimension_missing", Arg.string("path", directory.toString()));
+        if (directory != null && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
+                && WorldLocations.hasRealExistingParent(directory)) {
+            return new Rejection(DIMENSION_MISSING, Arg.string("path", directory.toString()));
         }
         if (!WorldLocations.isRealDirectory(directory)) {
             return new Rejection("dimension_unverified", Arg.string("path", String.valueOf(directory)));
+        }
+        if (identity.environment() == World.Environment.CUSTOM) {
+            return new Rejection("unsupported_record");
         }
         if (WorldLocations.hasLegacyEntry(level.getParent(), identity.name(), directory)) {
             return new Rejection("layout_conflict");
@@ -787,7 +803,7 @@ public class WorldService {
     }
 
     private WorldLocations.Identity requireAvailableDimension(WorldLocations.Identity identity) throws IOException {
-        Rejection problem = dimensionProblem(identity);
+        Rejection problem = dimensionProblem(identity, levelDirectory());
         if (problem != null) {
             throw problem;
         }
