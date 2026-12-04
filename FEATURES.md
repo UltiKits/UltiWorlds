@@ -146,7 +146,7 @@ target. This is a mapping-level fact and does not change the 22-mapping count it
 | ultiworlds.world.unblock | Clear `blocked` on a world, allowing teleportation again | command | `/world unblock <world>` | ultiworlds.admin.block | player | admin | brief | WorldCommand#unblockWorld |
 | ultiworlds.world.unload | Unload a loaded world, teleporting any present players to the default world first. Refuses the configured default world | command | `/world unload <name>` | ultiworlds.admin.unload | player | admin | brief | WorldCommand#unloadWorld |
 | ultiworlds.world.unprotect | Disable all four protection flags on a world in one call | command | `/world unprotect <world>` | ultiworlds.admin.protect | player | admin | brief | WorldCommand#unprotectWorld |
-| ultiworlds.world.wizard | Multi-step, 60-second-timeout conversation wizard: name → environment → terrain type → generate-structures (y/n) → optional seed → confirm, then creates the world and teleports the player into it | command | `/world wizard` | ultiworlds.admin.create | player | admin | detailed | WorldCreateConversation#beginConversation |
+| ultiworlds.world.wizard | Multi-step, 60-second-timeout conversation wizard: name → environment → terrain type → generate-structures (y/n) → optional seed → confirm, then creates a world or opens a verified existing save and teleports the player into it. If it opens a save, it reports that seed, world type and structure generation options were not applied. | command | `/world wizard` | ultiworlds.admin.create | player | admin | detailed | WorldCreateConversation#beginConversation |
 
 ## Protection and World Rules
 

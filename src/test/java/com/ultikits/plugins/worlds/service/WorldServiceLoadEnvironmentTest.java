@@ -123,7 +123,10 @@ class WorldServiceLoadEnvironmentTest {
             assertThat(new WorldLocations(index).lookup(NAME).uuid()).isEqualTo(world.getUID());
             PaperWorldMetadata.writeUuid(dimension, world.getUID());
 
-            assertThat(service.createWorld(NAME, World.Environment.THE_END, WorldType.FLAT, false, "77")).isSameAs(world);
+            var reopened = service.createWorld(NAME, World.Environment.THE_END, WorldType.FLAT, false, "77");
+            assertThat(reopened).isNotNull();
+            assertThat(reopened.world()).isSameAs(world);
+            assertThat(reopened.openedExisting()).isTrue();
             assertThat(new WorldLocations(index).lookup(NAME).environment()).isEqualTo(World.Environment.THE_END);
         }
     }

@@ -268,9 +268,9 @@ class WorldCreateWizardDispatchTest {
         }
 
         @Override
-        public World createWorld(String name, World.Environment environment, WorldType type, Boolean structures, String seed) {
+        public WorldCreationResult createWorld(String name, World.Environment environment, WorldType type, Boolean structures, String seed) {
             calls.add(new Request(name, environment, type, structures, seed));
-            return result;
+            return result == null ? null : new WorldCreationResult(result, false);
         }
     }
 }

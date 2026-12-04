@@ -16,6 +16,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   / `/world create` 和 `/world delete` 都不会顺带导入旧存档。
 - When the recorded directory is verifiably absent, `/world load` now explains that the save is gone and suggests `/world create`. Successful same-name creation replaces the stale record with the new UUID. A mismatched UUID or redirected path is still refused. If `/world create` opens a verified existing save, it reports that seed and world type options did not take effect.
   / 只有确认记录指向的目录已不在，`/world load` 才会提示用 `/world create` 新建；同名新建成功后以新 UUID 覆盖过期记录。UUID 不符或路径被重定向时仍会拒绝。`/world create` 若打开可验证的现有存档，会提示种子和世界类型参数未生效。
+- When `/world wizard` opens a verified existing save, it reports that seed, world type and structure generation options did not take effect. It still teleports the player into the world as before.
+  / `/world wizard` 打开可验证的现有存档时，会提示种子、世界类型和结构生成参数未生效，并照常将玩家传送进去。
 - `load_worlds_on_start` and `/world load` can ask Paper 26.3 to import an unrecorded 6.x sibling save with a valid `uid.dat`, an unambiguous environment and no same-name dimension. UltiWorlds records it only after checking the UUID and Paper's reported destination. The [migration guide](docs/migration-6x-to-7x.md#legacy-world-saves) describes the checks.
   / `load_worlds_on_start` 和 `/world load` 可加载符合条件的 6.x 同级存档。Paper 迁移，UltiWorlds 核对 UUID 和目标目录后才记录。删除不能触发导入。
 - Use a real server path: storage identity checks for create, load and import still reject redirected paths.

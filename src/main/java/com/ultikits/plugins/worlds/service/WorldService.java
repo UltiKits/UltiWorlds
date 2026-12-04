@@ -43,6 +43,8 @@ public class WorldService {
 
     public enum CreateResult { CREATED, OPENED_EXISTING, FAILED }
 
+    public record WorldCreationResult(World world, boolean openedExisting) { }
+
     public enum LoadAvailability { AVAILABLE, MISSING, UNVERIFIED }
     
     @Autowired
@@ -546,10 +548,10 @@ public class WorldService {
     }
     
     /**
-     * Create a new world with all options.
+     * Create a new world with all options or reopen a verified save.
      */
-    public World createWorld(String name, World.Environment environment, WorldType type,
-                             Boolean generateStructures, String seed) {
+    public WorldCreationResult createWorld(String name, World.Environment environment, WorldType type,
+                                           Boolean generateStructures, String seed) {
         if (!WorldCreateConversation.WORLD_NAME_PATTERN.matcher(name).matches()) {
             return null;
         }
@@ -559,7 +561,8 @@ public class WorldService {
         }
         
         WorldCreator creator = new WorldCreator(name);
-        if (creationMode(creator, environment) == CreateResult.FAILED) {
+        CreateResult mode = creationMode(creator, environment);
+        if (mode == CreateResult.FAILED) {
             return null;
         }
         creator.environment(environment);
@@ -582,8 +585,9 @@ public class WorldService {
         if (world != null) {
             rememberWorld(world);
             getOrCreateSettings(world.getName());
+            return new WorldCreationResult(world, mode == CreateResult.OPENED_EXISTING);
         }
-        return world;
+        return null;
     }
     
     /**

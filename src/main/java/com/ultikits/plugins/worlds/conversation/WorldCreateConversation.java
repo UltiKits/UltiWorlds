@@ -323,14 +323,14 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
             // Schedule creation on main thread
             scheduler.global().runLater(Duration.ofMillis(50), () -> {
                 try {
-                    World world = worldService.createWorld(worldName, env, type, structures, seed);
-                    if (world != null) {
-                        send(context, "wizard.success", Arg.string("world", worldName));
-                        
-                        // Teleport player to new world
+                    var creation = worldService.createWorld(worldName, env, type, structures, seed);
+                    if (creation != null) {
+                        send(context, creation.openedExisting() ? "wizard.opened_existing" : "wizard.success",
+                                Arg.string("world", worldName));
+
                         if (context.getForWhom() instanceof Player) {
                             Player player = (Player) context.getForWhom();
-                            player.teleport(world.getSpawnLocation());
+                            player.teleport(creation.world().getSpawnLocation());
                         }
                     } else {
                         send(context, "wizard.failed", Arg.string("world", worldName));

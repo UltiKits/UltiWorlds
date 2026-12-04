@@ -23,6 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,7 +36,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -235,6 +239,66 @@ class WorldCommandConsoleDeleteTest {
         assertThat(PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage())).isEqualTo(expected);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(server.getWorld(WORLD).getUID()).isEqualTo(original);
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void aRecordedDanglingLinkIsNotAnAbsentSave() throws IOException {
+        removeRecordedWorld();
+        byte[] previous = Files.readAllBytes(locationIndex());
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        Path missingTarget = temporary.resolve("missing-target");
+        Files.createSymbolicLink(path(WORLD), missingTarget);
+        storage.mountOnCreate();
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.storage_unverified"),
+                player, Arg.string("world", WORLD)));
+
+        assertThat(server.dispatchCommand(player, "world create " + WORLD)).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.creating"),
+                player, Arg.string("world", WORLD)));
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.failed"), player));
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(Files.readSymbolicLink(path(WORLD))).isEqualTo(missingTarget);
+        assertThat(missingTarget).doesNotExist();
+        assertThat(Files.readAllBytes(locationIndex())).isEqualTo(previous);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void wizardReportsOpeningAnExistingSaveAndTeleportsIntoIt(String language) throws IOException {
+        var saved = server.getWorld(WORLD);
+        UUID original = removeRecordedWorld();
+        storage.reopenOnCreate(WORLD);
+        UltiTools.getInstance().getConfig().set("language", language);
+        var player = server.addPlayer();
+        player.setOp(true);
+        var origin = server.getWorld(MAIN);
+        player.teleport(origin.getSpawnLocation());
+
+        assertThat(server.dispatchCommand(player, "world wizard")).isTrue();
+        assertThat(player.isConversing()).isTrue();
+        List.of(WORLD, "1", "2", "n", "12345", "y").forEach(player::acceptConversationInput);
+        assertThat(player.isConversing()).isFalse();
+        var prompts = Stream.generate(player::nextComponentMessage).takeWhile(Objects::nonNull).toList();
+        assertThat(prompts).isNotEmpty();
+        assertThat(player.getWorld()).isSameAs(origin);
+
+        try {
+            new TestTime(server).advanceTicks(1);
+
+            String expected = language.equals("zh") ? "已打开世界 " + WORLD + " 的现有存档，种子、世界类型和结构生成参数未生效。"
+                    : "Opened the existing save for world " + WORLD + ". Seed, world type and structure generation options did not take effect.";
+            assertThat(PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage())).isEqualTo(expected);
+            assertThat(player.nextComponentMessage()).isNull();
+            assertThat(player.getWorld()).isSameAs(saved);
+            assertThat(player.getWorld().getUID()).isEqualTo(original);
+        } finally {
+            player.teleport(origin.getSpawnLocation());
+        }
     }
 
     @Test

@@ -112,7 +112,7 @@ class UltiWorldsLanguageCatalogueTest {
                     "worlds.wizard.invalid_yn", "worlds.wizard.enter_seed", "worlds.wizard.confirm_header",
                     "worlds.wizard.confirm_name", "worlds.wizard.confirm_env", "worlds.wizard.confirm_type",
                     "worlds.wizard.confirm_structures", "worlds.wizard.confirm_seed", "worlds.wizard.confirm_question",
-                    "worlds.wizard.creating", "worlds.wizard.success", "worlds.wizard.failed",
+                    "worlds.wizard.creating", "worlds.wizard.success", "worlds.wizard.opened_existing", "worlds.wizard.failed",
                     "worlds.wizard.error", "worlds.environment.normal", "worlds.environment.nether",
                     "worlds.environment.the_end", "worlds.type.normal", "worlds.type.flat",
                     "worlds.type.amplified", "worlds.type.large_biomes", "worlds.common.yes",

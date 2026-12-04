@@ -585,7 +585,7 @@ class WorldServiceTest {
                 bukkit.when(() -> Bukkit.getWorld("existing")).thenReturn(existingWorld);
                 when(existingWorld.getName()).thenReturn("existing");
 
-                World result = worldService.createWorld("existing",
+                var result = worldService.createWorld("existing",
                         World.Environment.NORMAL, WorldType.NORMAL, true, "123");
 
                 assertThat(result).isNull();
@@ -608,7 +608,7 @@ class WorldServiceTest {
         @DisplayName("createWorld with full options should refuse a name outside the legal world-name form")
         void createWorldFullRejectsAnIllegalName() {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World result = worldService.createWorld("bad/name",
+                var result = worldService.createWorld("bad/name",
                         World.Environment.NORMAL, WorldType.NORMAL, true, "123");
 
                 assertThat(result).isNull();

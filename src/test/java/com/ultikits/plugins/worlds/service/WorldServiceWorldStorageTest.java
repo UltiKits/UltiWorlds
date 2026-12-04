@@ -302,6 +302,31 @@ class WorldServiceWorldStorageTest {
     }
 
     @Test
+    void anExpiredCustomKeyDoesNotBypassTheNewKeyDirectoryCheck() throws IOException {
+        File occupied = worldFolderWithARegionFile("lobby/dimensions/minecraft/custom_arena");
+        Path missing = temporary.resolve("lobby/dimensions/custom/arena");
+        World world = loadedWorld("custom_arena", missing.toFile());
+        when(world.getKey()).thenReturn(new NamespacedKey("custom", "arena"));
+        when(world.getUID()).thenReturn(UUID.randomUUID());
+        when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
+        Path index = temporary.resolve("world-locations.properties");
+        new WorldLocations(index).remember(world);
+        byte[] previous = Files.readAllBytes(index);
+
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            bukkit.when(Bukkit::getUnsafe).thenReturn(mock(UnsafeValues.class));
+            assertThat(worldService.loadAvailability("custom_arena")).isEqualTo(WorldService.LoadAvailability.MISSING);
+            assertThat(worldService.createWorld("custom_arena", World.Environment.NORMAL, WorldType.NORMAL, null))
+                    .isEqualTo(WorldService.CreateResult.FAILED);
+            bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
+        }
+        assertThat(missing).doesNotExist();
+        assertThat(occupied).isDirectory();
+        assertThat(Files.readAllBytes(index)).isEqualTo(previous);
+    }
+
+    @Test
     void neverAsksPaperToMigrateAnUnrecordedLegacyDirectoryThroughCreate() throws IOException {
         File oldWorld = worldFolderWithARegionFile("arena");
         Files.createDirectory(temporary.resolve("lobby"));
