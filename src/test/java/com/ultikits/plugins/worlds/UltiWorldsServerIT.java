@@ -31,12 +31,15 @@ class UltiWorldsServerIT {
                 .containsAnyOf("Only a player or the server console", "只有玩家或服务器控制台");
         assertThat(server.console("worldspaperprobe storage")).isEqualTo("WorldProbe scheduled storage");
         String log = waitForProbe(server, "storage");
-        server.assertNoErrors();
         assertThat(log).contains("WorldProbe storage=verified inventory=verified legacy-explicit-load=verified");
         assertThat(log).contains("WorldProbe recreated save with a new UUID after manual removal");
         String prefix = PROBE_PREFIX + "reloaded retained save from ";
         String retainedPath = log.lines().filter(line -> line.contains(prefix))
                 .map(line -> line.substring(line.indexOf(prefix) + prefix.length())).findFirst().orElseThrow();
+        String missingEnglish = "[UltiWorlds] Cannot verify or load world ultitest_arena: the recorded dimension is missing: " + retainedPath;
+        String missingChinese = "[UltiWorlds] 无法验证或加载世界 ultitest_arena：记录对应的维度目录不存在：" + retainedPath;
+        assertThat(log).containsAnyOf(missingEnglish, missingChinese);
+        server.assertNoErrors(missingEnglish, missingChinese);
         assertThat(log).containsAnyOf(
                 "World ultitest_arena was unloaded and removed from UltiWorlds management. The save remains at " + retainedPath
                         + ". Run /world load ultitest_arena in game to reload it. To delete it permanently, stop the server and remove that directory manually.",
