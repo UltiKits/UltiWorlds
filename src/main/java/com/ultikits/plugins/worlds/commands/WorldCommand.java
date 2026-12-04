@@ -243,11 +243,8 @@ public class WorldCommand extends BaseCommandExecutor {
         }
 
         if (sender instanceof Player) {
-            // Deleting a world cannot be undone, so this command only asks: the deletion happens
-            // when the player presses confirm on this page, and cancelling or closing it deletes
-            // nothing (UltiKits/UltiWorlds#19). The page repeats the refusals above at that
-            // moment, because the world's protection or the player's permission can change while
-            // it is open.
+            // Only confirming this page removes the world from management; cancelling or closing it
+            // takes no action (UltiKits/UltiWorlds#19). The page rechecks permission and protection.
             new WorldDeleteConfirmPage((Player) sender, worldService, name, ui, scheduler, messages).open();
             return;
         }

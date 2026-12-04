@@ -11,7 +11,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
-import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -148,7 +147,8 @@ public final class WorldsPaperProbe extends JavaPlugin {
         var settings = (DataOperator<?>) module.getClass().getMethod("getDataOperator", Class.class).invoke(module, settingsType);
         require(settings.query().where("world_name").eq(WORLD).first() != null, "managed world has a settings row");
         Path index = moduleDirectory().resolve("world-locations.properties");
-        require(Files.readString(index).contains(WORLD + ".name="), "managed world has a location record");
+        String originalIndex = Files.readString(index);
+        require(originalIndex.contains(WORLD + ".name="), "managed world has a location record");
 
         Path marker = storage.resolve("world-probe.marker");
         byte[] original = {19, 21, 26};
@@ -160,17 +160,21 @@ public final class WorldsPaperProbe extends JavaPlugin {
         require(Bukkit.getWorld(WORLD) == null && Files.isDirectory(storage), "confirmed removal unloads and keeps the directory");
         require(Arrays.equals(Files.readAllBytes(marker), original), "non-Paper save bytes are unchanged");
         require(settings.query().where("world_name").eq(WORLD).first() == null, "world settings row removed");
-        require(!Files.readString(index).contains(WORLD + "."), "world location removed");
+        require(Files.readString(index).equals(originalIndex), "world location record retained unchanged");
         var startupConfig = YamlConfiguration.loadConfiguration(moduleDirectory().resolve("config/worlds.yml").toFile());
         require(startupConfig.getStringList("load_worlds_on_start").equals(List.of(LEGACY_STARTUP)), "world removed from persisted startup list only");
         require(Files.isDirectory(getServer().getLevelDirectory()), "main world directory was preserved");
 
-        World reopened = new WorldCreator(WORLD).type(WorldType.FLAT).generateStructures(false).seed(77).createWorld();
+        require(Boolean.TRUE.equals(serviceType.getMethod("loadWorld", String.class).invoke(service, WORLD)),
+                "UltiWorlds reloads the retained save");
+        World reopened = Bukkit.getWorld(WORLD);
         require(reopened != null && uuid.equals(reopened.getUID()), "retained save opens with its original UUID");
+        require(reopened.getEnvironment() == World.Environment.NORMAL, "retained save opens in its original environment");
         require(storage.equals(reopened.getWorldPath().toAbsolutePath().normalize()), "reopened the exact retained path");
         require(reopened.getBlockAt(0, 90, 0).getType() == Material.EMERALD_BLOCK, "confirmed removal saved the last block change");
+        require(settings.query().where("world_name").eq(WORLD).first() != null, "reload recreates the settings row");
         require(Bukkit.unloadWorld(reopened, true), "unload the reopened save");
-        getLogger().info("WorldProbe confirmed removal retained " + storage);
+        getLogger().info("WorldProbe reloaded retained save from " + storage);
         verifyLegacyWorldStorage(serviceType, service, LEGACY_EXPLICIT, World.Environment.NETHER, LEGACY_NETHER_UUID, false);
     }
 

@@ -21,16 +21,17 @@ container that already has the migrated dimension.
 ## World Removal No Longer Deletes Saves
 
 In 7.x, `/world delete <name>` and its confirmation menu ask Paper to save and unload the world,
-then remove its entry in `load_worlds_on_start`, settings row and location record. Names, permission,
+then remove its entry in `load_worlds_on_start` and its world settings row. Names, permission,
 confirmation rules and built-in or protected-world refusals are unchanged. An already unloaded world
 can be reopened for removal only from a verified location record; removal does not trigger legacy import.
 
 The save remains on disk at the path named in the reply and server log. Paper has no API for deleting
 worlds, and recursive deletion cannot be undone. If permanent deletion is intended, stop the server,
-back up the world, and manually remove the directory reported by Paper. Removing a world also removes
-its location record, so `/world load` alone cannot reopen the retained modern save. To manage it again,
-first load the existing save with a Paper world loader using the original dimension key and environment,
-then use `/world load <name>` while it is loaded to register it with UltiWorlds again.
+back up the world, and manually remove the directory reported by Paper. UltiWorlds keeps the location
+record: to reopen the retained save, run `/world load <name>` in game. UltiWorlds checks the recorded
+UUID and environment, creates a fresh settings row, and does not put the world back in `load_worlds_on_start`.
+If the directory was manually removed or the identity differs, the load is refused and the server log
+explains why. If removal could not finish, the log identifies which records to check before restarting.
 
 ## Custom Messages
 
@@ -42,7 +43,7 @@ There are no replacement keys for `log.environment.*` (folder-name inference) or
 (the old link-removal diagnostics). Do not copy custom values for those keys. Both senders now use
 `worlds.world.delete.success` and `worlds.world.delete.failed`; don't copy the old `command.delete.*`
 success or failure overrides. Update any removal text that mentioned deleting files. The success
-message takes `<world>` and `<path>` and describes what was retained, not what was deleted.
+message takes `<world>` and `<path>` and explains how to reload the retained save or remove it manually.
 
 UltiTools-API 7.1.0 hides named player-only commands such as `world list` from the server console.
 Those commands still cannot run from the console. On Paper the framework replies

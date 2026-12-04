@@ -5,6 +5,7 @@ import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.testsupport.SharedSqliteDatabase;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
@@ -39,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -193,10 +195,83 @@ class WorldServiceWorldStorageTest {
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(Bukkit::getServer).thenReturn(server);
             bukkit.when(() -> Bukkit.getWorld("alias")).thenReturn(world);
+            bukkit.when(() -> Bukkit.getWorld("lobby")).thenReturn(mock(World.class));
+            bukkit.when(() -> Bukkit.unloadWorld(world, true)).thenReturn(true);
             assertThat(worldService.deleteWorld("alias")).isEmpty();
             bukkit.verify(() -> Bukkit.unloadWorld(any(World.class), anyBoolean()), never());
         }
         verify(query, never()).delete();
+    }
+
+    @Test
+    void aManuallyRemovedDimensionIsNotRecreatedAndItsMissingPathIsLogged() throws IOException {
+        UltiWorldsTestHelper.useLanguage("en");
+        File folder = worldFolderWithARegionFile("lobby/dimensions/minecraft/arena");
+        World world = loadedWorld("arena", folder);
+        when(world.getUID()).thenReturn(UUID.randomUUID());
+        when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
+        new WorldLocations(temporary.resolve("world-locations.properties")).remember(world);
+        writePaperUuid(folder.toPath(), world.getUID());
+        Path moved = temporary.resolve("manual-backup");
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            bukkit.when(() -> Bukkit.getWorld("arena")).thenReturn(world);
+            bukkit.when(() -> Bukkit.getWorld("lobby")).thenReturn(mock(World.class));
+            bukkit.when(() -> Bukkit.unloadWorld(world, true)).thenReturn(true);
+            assertThat(worldService.deleteWorld("arena")).isPresent();
+            bukkit.when(() -> Bukkit.getWorld("arena")).thenReturn(null);
+            Files.move(folder.toPath(), moved);
+
+            assertThat(worldService.loadWorld("arena")).isFalse();
+            bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
+        }
+        verify(logger).warn(any(IOException.class), contains("the recorded dimension is missing: " + folder));
+        assertThat(folder).doesNotExist();
+        assertThat(moved.resolve("region/r.0.0.mca")).isRegularFile();
+    }
+
+    @Test
+    void aRecordedWorldReturnedInTheWrongEnvironmentIsUnloadedWithoutSaving() throws IOException {
+        File folder = worldFolderWithARegionFile("lobby/dimensions/minecraft/arena");
+        World world = loadedWorld("arena", folder);
+        when(world.getUID()).thenReturn(UUID.randomUUID());
+        when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
+        Path index = temporary.resolve("world-locations.properties");
+        new WorldLocations(index).remember(world);
+        writePaperUuid(folder.toPath(), world.getUID());
+        when(world.getEnvironment()).thenReturn(World.Environment.NETHER);
+
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            bukkit.when(Bukkit::getUnsafe).thenReturn(mock(UnsafeValues.class));
+            bukkit.when(() -> Bukkit.createWorld(any(WorldCreator.class))).thenReturn(world);
+            bukkit.when(() -> Bukkit.unloadWorld(world, false)).thenReturn(true);
+
+            assertThat(worldService.loadWorld("arena")).isFalse();
+            bukkit.verify(() -> Bukkit.unloadWorld(world, false));
+        }
+        assertThat(new WorldLocations(index).lookup("arena").environment()).isEqualTo(World.Environment.NORMAL);
+    }
+
+    @Test
+    void aFailedSettingsDeleteLogsExactlyWhichRemovalStepsCompleted() throws IOException {
+        UltiWorldsTestHelper.useLanguage("en");
+        File folder = worldFolderWithARegionFile("lobby/dimensions/minecraft/arena");
+        World world = loadedWorld("arena", folder);
+        when(mockConfig.getLoadWorldsOnStart()).thenReturn(List.of("arena", "other"));
+        var failure = new DataAccessException("database unavailable");
+        when(query.delete()).thenThrow(failure);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            bukkit.when(() -> Bukkit.getWorld("arena")).thenReturn(world);
+            bukkit.when(() -> Bukkit.getWorld("lobby")).thenReturn(mock(World.class));
+            bukkit.when(() -> Bukkit.unloadWorld(world, true)).thenReturn(true);
+            assertThat(worldService.deleteWorld("arena")).isEmpty();
+        }
+        verify(mockConfig).saveOperatorChange("load_worlds_on_start");
+        verify(logger).warn(eq(failure), contains("No matching load_worlds_on_start entries remain"));
+        verify(logger).warn(eq(failure), contains("check the canonical arena row"));
+        verify(logger, never()).info(anyString());
     }
 
     @Test

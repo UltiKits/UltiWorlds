@@ -25,7 +25,7 @@ Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
 - 旧 `lang/` 自定义文案不会自动导入。按[文案对照表](docs/migration-6x-to-7x.md)把自定义值抄进
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`，改用 MiniMessage 标签和命名参数，再运行 `/ul reload UltiWorlds`。
 - `load_worlds_on_start` 和 `/world load <name>` 可让 Paper 26.3 导入主存档同级的 6.x 存档。必须有有效的 `uid.dat`、能明确辨认维度类型，且 `dimensions/` 下无同名条目。Paper 负责迁移；模块验证迁移后的目录和 UUID 后才记录。请按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)先备份并在副本上验证。
-- **7.x 的 `/world delete` 不再删除存档。** 玩家在确认页点 `OK`，或本机控制台在 30 秒内重复命令后，Paper 保存并卸载世界；UltiWorlds 清除启动加载项、世界设置和位置记录。成功提示和控制台日志会给出 Paper 报告的实际目录。服务端没有删除世界的 API，递归删除不可撤回；若确需彻底删除，请先停服并备份，再手动删除报告的目录。
+- **7.x 的 `/world delete` 不再删除存档。** 玩家在确认页点 `OK`，或本机控制台在 30 秒内重复命令后，Paper 保存并卸载世界；UltiWorlds 清除启动加载项和世界设置，保留位置记录。成功提示和控制台日志会给出 Paper 报告的实际目录。可在游戏内用 `/world load <名称>` 核对存档的 UUID 和环境后重新加载，但不会恢复旧设置或启动加载项。若目录已被手动删除或身份不符，模块拒绝加载并在控制台记录原因。服务端没有删除世界的 API，递归删除不可撤回；若确需彻底删除，请先停服并备份，再手动删除报告的目录。
 - `/world create` 和 `/world delete` 都不会代替导入。新旧布局同名或环境不明确时，请离线检查备份，不要绕过拒绝。
 - 升级前备份隔离背包数据库。7.x 写出的物品数据不能由 6.x 读取，回退时需要升级前的备份。
 
@@ -78,7 +78,7 @@ Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
 | `/world info [世界]` | `ultiworlds.use` | 查看世界的全部设置（省略时为当前世界） |
 | `/world wizard` | `ultiworlds.admin.create` | 启动创建向导 |
 | `/world create <名称> [类型]` | `ultiworlds.admin.create` | 创建世界 |
-| `/world delete <世界>` | `ultiworlds.admin.delete` | 保存、卸载并移出管理；保留存档 |
+| `/world delete <世界>` | `ultiworlds.admin.delete` | 保存、卸载并移出管理；保留存档和位置记录 |
 | `/world load <世界>` | `ultiworlds.admin.load` | 加载世界 |
 | `/world unload <世界>` | `ultiworlds.admin.unload` | 卸载世界 |
 | `/world setspawn` | `ultiworlds.admin.setspawn` | 设置世界出生点 |
@@ -244,7 +244,7 @@ world_isolation:
 | `/world info [world]` | `ultiworlds.use` | View all of a world's settings (the current world when omitted) |
 | `/world wizard` | `ultiworlds.admin.create` | Start creation wizard |
 | `/world create <name> [type]` | `ultiworlds.admin.create` | Create world |
-| `/world delete <world>` | `ultiworlds.admin.delete` | Save, unload and remove from management; keep the save |
+| `/world delete <world>` | `ultiworlds.admin.delete` | Save, unload and remove from management; keep the save and its location record |
 | `/world load <world>` | `ultiworlds.admin.load` | Load world |
 | `/world unload <world>` | `ultiworlds.admin.unload` | Unload world |
 | `/world setspawn` | `ultiworlds.admin.setspawn` | Set world spawn |
@@ -266,7 +266,7 @@ world_isolation:
 
 - Old `lang/` overrides are not imported. Use the [migration table](docs/migration-6x-to-7x.md) to copy your overrides to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` with MiniMessage tags and named arguments, then run `/ul reload UltiWorlds`.
-- **In 7.x, `/world delete` does not delete save files.** After the player clicks `OK` or the local console repeats the command within 30 seconds, Paper saves and unloads the world. UltiWorlds removes the startup entry, world settings and location record. The reply and server log give Paper's actual save path. Paper has no API to delete a world, and recursive deletion cannot be undone. If permanent deletion is intended, stop the server, take a backup and remove the reported directory manually.
+- **In 7.x, `/world delete` does not delete save files.** After the player clicks `OK` or the local console repeats the command within 30 seconds, Paper saves and unloads the world. UltiWorlds removes the startup entry and world settings but keeps the location record. The reply and server log give Paper's actual save path. Run `/world load <name>` in game to reopen the save with the same UUID and environment; this does not restore old settings or the startup entry. If the directory was removed manually or its identity no longer matches, UltiWorlds refuses to load it and logs why. Paper has no API to delete a world, and recursive deletion cannot be undone. For permanent deletion, stop the server, take a backup and remove the reported directory manually.
 - `load_worlds_on_start` and `/world load <name>` can ask Paper 26.3 to import an unrecorded legacy sibling folder, but only with a valid `uid.dat`, a clear environment and no matching entry in `dimensions/`. Back up first and follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
 - **A migrated world without a location record cannot be retried automatically.** If the log reports neither a verified record nor a legacy sibling save, stop the server and keep both the current save and your pre-upgrade backup. Restore the complete pre-upgrade world container and corresponding module data into a separate test copy. Resolve the first failure there, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves) and verify the UUID and terrain. Do not mix an old sibling folder into the migrated container or use `/world create` or `/world delete` as a repair.
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.

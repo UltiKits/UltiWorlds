@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -81,6 +82,19 @@ public final class DeleteTestStorage implements AutoCloseable {
         DirectoryWorld world = new DirectoryWorld(name, worldPath);
         server.addWorld(world);
         created.add(world);
+    }
+
+    public void reopenOnCreate(String name) {
+        WorldMock saved = created.stream().filter(world -> world.getName().equals(name)).findFirst().orElseThrow();
+        shim.when(() -> Bukkit.createWorld(any(WorldCreator.class))).thenAnswer(call -> {
+            WorldCreator creator = call.getArgument(0);
+            if (!creator.name().equals(saved.getName()) || !creator.key().equals(saved.getKey())
+                    || creator.environment() != saved.getEnvironment()) {
+                return null;
+            }
+            server.addWorld(saved);
+            return saved;
+        });
     }
 
     @Override

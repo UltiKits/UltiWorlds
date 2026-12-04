@@ -6,6 +6,7 @@ import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.plugins.worlds.testsupport.DeleteTestStorage;
+import com.ultikits.plugins.worlds.testsupport.PaperWorldMetadata;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
@@ -105,7 +106,7 @@ class WorldCommandConsoleDeleteTest {
         assertThat(Files.readAllBytes(region)).isEqualTo(saved);
         assertThat(console.lines.getLast()).isEqualTo("World " + WORLD
                 + " was unloaded and removed from UltiWorlds management. The save remains at " + path(WORLD)
-                + ". To delete it permanently, stop the server and remove that directory manually.");
+                + ". Run /world load " + WORLD + " to reload it. To delete it permanently, stop the server and remove that directory manually.");
     }
 
     @Test
@@ -117,7 +118,8 @@ class WorldCommandConsoleDeleteTest {
 
         assertUnloadedWithSave();
         assertThat(console.lines.getLast()).isEqualTo("世界 " + WORLD
-                + " 已卸载并移出 UltiWorlds 管理。存档仍在 " + path(WORLD) + "。如需彻底删除，请停服后手动删除该目录。");
+                + " 已卸载并移出 UltiWorlds 管理。存档仍在 " + path(WORLD) + "。可用 /world load " + WORLD
+                + " 重新加载。如需彻底删除，请停服后手动删除该目录。");
     }
 
     @Test
@@ -146,7 +148,29 @@ class WorldCommandConsoleDeleteTest {
         assertThat(server.getWorld(WORLD)).isNull();
         assertThat(server.getWorld(OTHER)).isNotNull();
         assertThat(database.getAll()).extracting(WorldSettings::getWorldName).contains(OTHER).doesNotContain(WORLD);
-        assertThat(Files.readString(index)).doesNotContain(WORLD + ".name=");
+        assertThat(Files.readString(index)).contains(WORLD + ".name=" + WORLD);
+    }
+
+    @Test
+    void aPlayerCanReloadARemovedSaveWithItsOriginalUuid() throws IOException {
+        var saved = server.getWorld(WORLD);
+        UUID uuid = saved.getUID();
+        PaperWorldMetadata.writeUuid(path(WORLD), uuid);
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
+        storage.reopenOnCreate(WORLD);
+        request(WORLD);
+        request(WORLD);
+        assertUnloadedWithSave();
+
+        var player = server.addPlayer();
+        player.setOp(true);
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
+
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.load.success"),
+                player, Arg.string("world", WORLD)));
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        assertThat(server.getWorld(WORLD).getUID()).isEqualTo(uuid);
+        assertThat(config.getLoadWorldsOnStart()).doesNotContain(WORLD);
     }
 
     @ParameterizedTest

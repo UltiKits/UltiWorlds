@@ -47,7 +47,8 @@ final class WorldLocations {
 
     record Identity(String name, NamespacedKey key, UUID uuid, World.Environment environment) {
         boolean matches(World world) {
-            return name.equals(world.getName()) && key.equals(world.getKey()) && uuid.equals(world.getUID());
+            return name.equals(world.getName()) && key.equals(world.getKey()) && uuid.equals(world.getUID())
+                    && environment == world.getEnvironment();
         }
 
         WorldCreator creator() {
@@ -113,17 +114,6 @@ final class WorldLocations {
         properties.setProperty(prefix + ".uuid", world.getUID().toString());
         properties.setProperty(prefix + ".environment", world.getEnvironment().name());
         write(properties);
-    }
-
-    void forget(String name) throws IOException {
-        Properties properties = read();
-        String prefix = prefix(name);
-        if (properties.remove(prefix + ".name") != null) {
-            properties.remove(prefix + ".key");
-            properties.remove(prefix + ".uuid");
-            properties.remove(prefix + ".environment");
-            write(properties);
-        }
     }
 
     private Properties read() throws IOException {

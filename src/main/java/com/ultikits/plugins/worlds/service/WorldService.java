@@ -771,6 +771,9 @@ public class WorldService {
         }
         Path level = levelDirectory();
         Path directory = WorldLocations.dimensionDirectory(level, identity.key());
+        if (directory != null && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return new Rejection("dimension_missing", Arg.string("path", directory.toString()));
+        }
         if (!WorldLocations.isRealDirectory(directory)) {
             return new Rejection("dimension_unverified", Arg.string("path", String.valueOf(directory)));
         }
@@ -803,7 +806,7 @@ public class WorldService {
         World world = creator == null ? null : creator.createWorld();
         if (world != null && (!identity.matches(world) || (importedDirectory != null
                 && (!importedDirectory.equals(world.getWorldFolder().toPath().toAbsolutePath().normalize())
-                || !WorldLocations.isRealDirectory(importedDirectory) || identity.environment() != world.getEnvironment())))) {
+                || !WorldLocations.isRealDirectory(importedDirectory))))) {
             plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.storage.paper_world_mismatch"),
                     Arg.string("world", identity.name())));
             unloadUnverifiedWorld(world);
@@ -928,14 +931,15 @@ public class WorldService {
         Arg path = Arg.string("path", directory.toString());
         try {
             removeFromStartupWorlds(name);
+        } catch (IOException failure) {
+            plugin.getLogger().warn(failure, WorldText.plain(messages, messages.key("worlds.log.delete.startup_cleanup_failed"), world, path));
+            return Optional.empty();
+        }
+        try {
             dataOperator.query().where("world_name").eq(name).delete();
             settingsCache.remove(name);
-            WorldLocations locations = worldLocations();
-            if (locations != null) {
-                locations.forget(name);
-            }
-        } catch (IOException | DataAccessException failure) {
-            plugin.getLogger().warn(failure, WorldText.plain(messages, messages.key("worlds.log.delete.incomplete"), world, path));
+        } catch (DataAccessException failure) {
+            plugin.getLogger().warn(failure, WorldText.plain(messages, messages.key("worlds.log.delete.settings_cleanup_failed"), world, path));
             return Optional.empty();
         }
         var message = messages.key("worlds.world.delete.success");
