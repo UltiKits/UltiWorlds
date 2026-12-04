@@ -1,8 +1,10 @@
 package com.ultikits.plugins.worlds.service;
 
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.plugins.worlds.util.WorldText;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldInventory;
-import com.ultikits.plugins.worlds.util.Placeholders;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
@@ -31,6 +33,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnConfig(value = "config/worlds.yml", path = "world_isolation.enabled")
 public class InventoryIsolationService {
     
+    @Autowired
+    private Messages messages;
+
     @Autowired
     private UltiToolsPlugin plugin;
 
@@ -69,8 +74,9 @@ public class InventoryIsolationService {
                 if (first != null) {
                     // The server names worlds ignoring case, so two entries that differ only by case
                     // name one world: the first one keeps it (UltiKits/UltiWorlds#34).
-                    plugin.getLogger().warn(Placeholders.fill(plugin.i18n("log.shared_world_duplicate"),
-                            "{ENTRY}", entry, "{FIRST}", first));
+                    plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.shared_world_duplicate"),
+                        Arg.string("entry", entry),
+                        Arg.string("first", first)));
                     continue;
                 }
                 worldGroupCache.put(key, groupName);
@@ -148,10 +154,10 @@ public class InventoryIsolationService {
             // nothing, and on every storage type that is the same failure a thrown write is
             // (UltiKits/UltiWorlds#49, UltiTools-Reborn#558).
             if (dataOperator.updateCounted(inv) == 0) {
-                plugin.getLogger().error(plugin.i18n("log.inventory.save_failed").replace("{PLAYER}", player.getName()));
+                plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"), Arg.string("player", player.getName())));
             }
         } catch (Exception e) {
-            plugin.getLogger().error(plugin.i18n("log.inventory.save_failed").replace("{PLAYER}", player.getName()), e);
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"), Arg.string("player", player.getName())), e);
         }
     }
     
@@ -219,7 +225,7 @@ public class InventoryIsolationService {
                 }
             }
         } catch (Exception e) {
-            plugin.getLogger().error(plugin.i18n("log.inventory.load_failed").replace("{PLAYER}", player.getName()), e);
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.load_failed"), Arg.string("player", player.getName())), e);
         }
     }
     

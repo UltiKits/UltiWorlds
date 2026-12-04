@@ -1,0 +1,8 @@
+name: UltiWorldsPaperProbe
+version: '1.0.0'
+main: com.ultikits.plugins.worlds.paper.WorldsPaperProbe
+api-version: '26.3'
+depend: [UltiTools]
+commands:
+  worldspaperprobe:
+    description: Verify disposable world storage and legacy inventory deserialization

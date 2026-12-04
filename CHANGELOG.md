@@ -5,6 +5,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [3.0.0-SNAPSHOT]
+
+- Migrates to UltiTools-API 7.1.0 (`api-version: 710`) on Paper 26.3 and Java 25. Copy custom `lang/` values to
+  `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` using the [MiniMessage migration table](docs/migration-6x-to-7x.md).
+  / 迁移到 UltiTools-API 7.1.0，需要 Paper 26.3 和 Java 25；按文案对照表手动迁移旧 `lang/` 的自定义值。
+- `/world delete` and the GUI confirmation now save and unload the world, remove its startup entry and settings, and report Paper's actual save path. The location record is retained so `/world load <name>` can reopen the same save after checking its UUID and environment. They never delete save files: Paper has no world-deletion API and recursive deletion cannot be undone. Stop the server and back up before manually removing the reported directory. The command, permission, confirmation rules and protected-world checks are unchanged.
+  / `/world delete` 和 GUI 确认改为保存并卸载、仅移除启动加载项和设置，并报告 Paper 的实际存档路径。保留位置记录，便于 `/world load <名称>` 在核对 UUID 和环境后重新加载。Paper 没有删除世界的 API，递归删除不可撤回，因此不删除存档。如需彻底删除，请停服备份后手动删除报告的目录。命令、权限、确认流程和世界保护规则不变。
+- `/world create` and `/world delete` do not implicitly import an old-layout save.
+  / `/world create` 和 `/world delete` 都不会顺带导入旧存档。
+- When the recorded directory is verifiably absent, `/world load` now explains that the save is gone and suggests `/world create`. Successful same-name creation replaces the stale record with the new UUID. A mismatched UUID or redirected path is still refused. If `/world create` opens a verified existing save, it reports that seed and world type options did not take effect.
+  / 只有确认记录指向的目录已不在，`/world load` 才会提示用 `/world create` 新建；同名新建成功后以新 UUID 覆盖过期记录。UUID 不符或路径被重定向时仍会拒绝。`/world create` 若打开可验证的现有存档，会提示种子和世界类型参数未生效。
+- When `/world wizard` opens a verified existing save, it reports that seed, world type and structure generation options did not take effect. It still teleports the player into the world as before.
+  / `/world wizard` 打开可验证的现有存档时，会提示种子、世界类型和结构生成参数未生效，并照常将玩家传送进去。
+- `load_worlds_on_start` and `/world load` can ask Paper 26.3 to import an unrecorded 6.x sibling save with a valid `uid.dat`, an unambiguous environment and no same-name dimension. UltiWorlds records it only after checking the UUID and Paper's reported destination. The [migration guide](docs/migration-6x-to-7x.md#legacy-world-saves) describes the checks.
+  / `load_worlds_on_start` 和 `/world load` 可加载符合条件的 6.x 同级存档。Paper 迁移，UltiWorlds 核对 UUID 和目标目录后才记录。删除不能触发导入。
+- Use a real server path: storage identity checks for create, load and import still reject redirected paths.
+  / 请使用真实服务器路径：创建、加载和导入的存档身份检查仍拒绝重定向的路径。
+- Back up isolated inventory data before upgrading: 6.x cannot read items newly saved by 7.x.
+  / 升级前备份隔离背包数据：6.x 无法读回 7.x 新写入的物品数据。
+- From the console, named player-only commands such as `world list` now return `Unknown command, please enter /world help for help` followed by delete-only help, instead of the old in-game-only reply. Bare `world` and local-console delete confirmation are unchanged.
+  / 控制台执行 `world list` 等玩家专用子命令时，新框架返回「未知命令」并附上仅含删除用法的帮助，不再提示「仅游戏内执行」；裸 `world` 和本机控制台的删除确认不变。
+- In the world list and delete confirmation menu, a second left click on the same icon within 250 ms is ignored. Double-click events on menu icons do not trigger an action. Players can still move items within their own inventory below the menu; that does not confirm a deletion.
+  / 世界列表和删除确认菜单中，250 毫秒内再次左键点击同一图标不会执行；菜单图标上的双击事件也不会执行。玩家仍可整理下方背包中的物品，不会因此确认删除。
+
 ## [2.0.0] - 2026-10-21
 
 ### Added

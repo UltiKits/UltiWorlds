@@ -66,10 +66,11 @@ class WorldSetDifficultyUncachedWorldTest {
     private WorldCommand server() throws Exception {
         WorldService service = new WorldService();
         UltiWorldsTestHelper.setField(service, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(service, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(service, "config", UltiWorldsTestHelper.createDefaultConfig());
         UltiWorldsTestHelper.setField(service, "dataOperator", database.openAs(WorldSettings.class));
         WorldCommand command = new WorldCommand();
-        UltiWorldsTestHelper.setField(command, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(command, "worldService", service);
         return command;
     }

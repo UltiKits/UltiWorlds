@@ -7,6 +7,10 @@ import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.internal.ConfiguredLocaleResolver;
+import com.ultikits.ultitools.text.internal.TextEngine;
+import net.kyori.adventure.audience.Audience;
 
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -18,8 +22,11 @@ import org.bukkit.inventory.PlayerInventory;
 import org.mockbukkit.mockbukkit.MockBukkit;
 
 import java.lang.reflect.Field;
+import java.nio.file.Path;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.logging.Logger;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -40,6 +47,9 @@ public final class UltiWorldsTestHelper {
 
     private static UltiToolsPlugin mockPlugin;
     private static PluginLogger mockLogger;
+    private static TextEngine textEngine;
+    private static ConfiguredLocaleResolver localeResolver;
+    private static String language;
 
     /**
      * Set up mock dependencies. Must be called before each test.
@@ -52,6 +62,7 @@ public final class UltiWorldsTestHelper {
         // up with zero per-class edits.
         MockBukkitSupport.ensureCleanState();
         MockBukkit.mock();
+        language = "en";
 
         // Mock UltiToolsPlugin (not UltiWorlds -- no more singleton)
         mockPlugin = mock(UltiToolsPlugin.class);
@@ -59,10 +70,6 @@ public final class UltiWorldsTestHelper {
         // Mock logger
         mockLogger = mock(PluginLogger.class);
         lenient().when(mockPlugin.getLogger()).thenReturn(mockLogger);
-
-        // Mock i18n to return the key as-is
-        lenient().when(mockPlugin.i18n(anyString()))
-                .thenAnswer(inv -> inv.getArgument(0));
 
         // Mock getDataOperator
         lenient().when(mockPlugin.getDataOperator(any()))
@@ -74,7 +81,30 @@ public final class UltiWorldsTestHelper {
      */
     public static void tearDown() throws Exception {
         mockPlugin = null;
+        if (textEngine != null) {
+            textEngine.close();
+            textEngine = null;
+        }
         MockBukkitSupport.safeUnmock();
+    }
+
+    public static Messages messages() {
+        if (textEngine == null) {
+            Logger logger = Logger.getLogger("UltiWorldsTest");
+            localeResolver = new ConfiguredLocaleResolver(() -> language, () -> language, logger);
+            textEngine = new TextEngine(localeResolver, logger);
+            var source = UltiWorlds.class.getProtectionDomain().getCodeSource().getLocation();
+            textEngine.publish(textEngine.prepare("worlds", "UltiWorlds", source,
+                    Path.of("target", "worlds-test-no-overrides"), Locale.ENGLISH), UltiWorlds.class);
+        }
+        return textEngine.messagesFor("worlds");
+    }
+
+    public static void useLanguage(String code) {
+        language = code;
+        if (textEngine != null) {
+            localeResolver.reload();
+        }
     }
 
     public static UltiToolsPlugin getMockPlugin() {
@@ -130,6 +160,11 @@ public final class UltiWorldsTestHelper {
      */
     public static Player createMockPlayer(String name, UUID uuid) {
         Player player = mock(Player.class);
+        lenient().doAnswer(invocation -> {
+            Consumer<Audience> recipient = invocation.getArgument(0);
+            recipient.accept(player);
+            return null;
+        }).when(player).forEachAudience(any());
         lenient().when(player.getName()).thenReturn(name);
         lenient().when(player.getUniqueId()).thenReturn(uuid);
         lenient().when(player.getLevel()).thenReturn(30);

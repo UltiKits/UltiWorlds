@@ -66,7 +66,7 @@ class WorldSettingsWriteContentionTest {
 
     private WorldCommand commandOver(WorldService service) throws Exception {
         WorldCommand command = new WorldCommand();
-        UltiWorldsTestHelper.setField(command, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(command, "worldService", service);
         return command;
     }
@@ -74,6 +74,7 @@ class WorldSettingsWriteContentionTest {
     private WorldService serviceOver(DataOperator<WorldSettings> operator) throws Exception {
         WorldService service = new WorldService();
         UltiWorldsTestHelper.setField(service, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(service, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(service, "config", UltiWorldsTestHelper.createDefaultConfig());
         UltiWorldsTestHelper.setField(service, "dataOperator", operator);
         return service;
@@ -135,7 +136,7 @@ class WorldSettingsWriteContentionTest {
         assertThat(row.getDescription()).as("server B's last write stands")
                 .isEqualTo("Server B write " + writesByB.get());
         assertThat(operatorA.rowWrites()).as("bounded attempts").isEqualTo(3);
-        verify(UltiWorldsTestHelper.getMockLogger(), times(1)).error("log.settings_update_failed");
+        verify(UltiWorldsTestHelper.getMockLogger(), times(1)).error("Failed to update world settings");
     }
 
     @Test
@@ -148,7 +149,7 @@ class WorldSettingsWriteContentionTest {
 
         commandOver(serviceA).blockWorld(operator(), WORLD);
 
-        verify(UltiWorldsTestHelper.getMockLogger(), times(1)).error("log.settings_update_failed");
+        verify(UltiWorldsTestHelper.getMockLogger(), times(1)).error("Failed to update world settings");
         assertThat(serverB.getAll()).as("no row is re-created").isEmpty();
         assertThat(serviceA.getOrCreateSettings(WORLD).isBlocked()).as("the change is kept in memory").isTrue();
     }

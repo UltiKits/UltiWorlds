@@ -1,5 +1,6 @@
 package com.ultikits.plugins.worlds.listener;
 
+import com.ultikits.ultitools.text.Messages;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.InventoryIsolationService;
 import com.ultikits.plugins.worlds.service.WorldService;
@@ -41,6 +42,9 @@ import java.lang.reflect.Method;
 public class WorldListener implements Listener {
 
     @Autowired
+    private Messages messages;
+
+    @Autowired
     private UltiToolsPlugin plugin;
 
     @Autowired
@@ -62,7 +66,7 @@ public class WorldListener implements Listener {
         
         if (settings.isProtectBreak() && !player.hasPermission("ultiworlds.bypass.protection")) {
             event.setCancelled(true);
-            player.sendMessage(plugin.i18n("protection.break_denied"));
+            messages.send(player, messages.key("worlds.protection.break_denied"));
         }
     }
     
@@ -77,7 +81,7 @@ public class WorldListener implements Listener {
         
         if (settings.isProtectPlace() && !player.hasPermission("ultiworlds.bypass.protection")) {
             event.setCancelled(true);
-            player.sendMessage(plugin.i18n("protection.place_denied"));
+            messages.send(player, messages.key("worlds.protection.place_denied"));
         }
     }
     
@@ -94,7 +98,7 @@ public class WorldListener implements Listener {
         
         if (settings.isProtectInteract() && !player.hasPermission("ultiworlds.bypass.protection")) {
             event.setCancelled(true);
-            player.sendMessage(plugin.i18n("protection.interact_denied"));
+            messages.send(player, messages.key("worlds.protection.interact_denied"));
         }
     }
     
@@ -194,7 +198,7 @@ public class WorldListener implements Listener {
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
 
         if (!settings.isPvpEnabled()) {
-            ((PlayerEvent) event).getPlayer().sendMessage(plugin.i18n("protection.pvp_disabled"));
+            messages.send(((PlayerEvent) event).getPlayer(), messages.key("worlds.protection.pvp_disabled"));
         }
     }
     
@@ -217,11 +221,11 @@ public class WorldListener implements Listener {
             
             WorldSettings settings = worldService.getOrCreateSettings(toWorld.getName());
             if (settings.isBlocked()) {
-                player.sendMessage(plugin.i18n("error.world_blocked"));
+                messages.send(player, messages.key("worlds.error.world_blocked"));
             } else if (settings.isLocked()) {
-                player.sendMessage(plugin.i18n("error.world_locked"));
+                messages.send(player, messages.key("worlds.error.world_locked"));
             } else {
-                player.sendMessage(plugin.i18n("error.no_permission"));
+                messages.send(player, messages.key("worlds.error.no_permission"));
             }
         }
     }

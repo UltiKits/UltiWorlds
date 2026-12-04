@@ -1,403 +1,570 @@
 package com.ultikits.plugins.worlds.commands;
 
+import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
-import com.ultikits.plugins.worlds.gui.DeleteConfirmPageDriver;
-import com.ultikits.plugins.worlds.gui.WorldDeleteConfirmPage;
-import com.ultikits.plugins.worlds.service.DeleteConfirmationWindow;
 import com.ultikits.plugins.worlds.service.WorldService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.interfaces.DataOperator;
-import com.ultikits.ultitools.interfaces.Query;
-
-import org.bukkit.Bukkit;
+import com.ultikits.plugins.worlds.testsupport.DeleteTestStorage;
+import com.ultikits.plugins.worlds.testsupport.PaperWorldMetadata;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Material;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.mockito.MockedConstruction;
-import org.mockito.MockedStatic;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
 
-import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atLeast;
-import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-/**
- * {@code UltiKits/UltiWorlds#19}, console half (maintainer's answer to the follow-up on question 14,
- * 2026-09-24): the server console may run {@code /world delete <name>}, but the first request
- * deletes nothing. It runs every check the player path runs, records a pending confirmation for
- * that sender and that exact world name, and asks for the same command again within 30 seconds.
- * Only a repeat inside that window deletes, and only after every check has run again.
- *
- * <p>A real {@link WorldService} and real world folders in a temporary world container sit behind
- * the command, so "deletes" and "deletes nothing" are read off the disk. The command's clock is
- * replaced by {@link #now}, so no test sleeps.
- *
- * @author wisdomme
- * @version 2.0.0
- */
+@UltiToolsTest(UltiWorlds.class)
 @DisplayName("/world delete from the console needs a repeat within 30 seconds (UltiWorlds#19)")
 class WorldCommandConsoleDeleteTest {
-
     private static final String WORLD = "scratchw";
     private static final String OTHER = "otherw";
+    private static final String MAIN = DeleteTestStorage.MAIN;
 
+    @Autowired
+    private WorldConfig config;
+    @Autowired
+    private WorldService worlds;
+    @Autowired
     private WorldCommand command;
-    private WorldService worldService;
-    private WorldConfig mockConfig;
-    private UltiToolsPlugin mockPlugin;
-    private File container;
-    private File worldFolder;
-    private File otherFolder;
-    private ConsoleCommandSender console;
-    private final AtomicLong now = new AtomicLong(1_000_000L);
-    private MockedStatic<Bukkit> bukkit;
+    @Autowired
+    private Messages messages;
+    @TempDir
+    private Path temporary;
+
+    private ServerMock server;
+    private DeleteTestStorage storage;
+    private RecordingConsole console;
 
     @BeforeEach
-    @SuppressWarnings("unchecked")
-    void setUp() throws Exception {
-        UltiWorldsTestHelper.setUp();
-        mockPlugin = UltiWorldsTestHelper.getMockPlugin();
-
-        mockConfig = UltiWorldsTestHelper.createDefaultConfig();
-        when(mockConfig.getDefaultWorld()).thenReturn("world");
-        when(mockConfig.getProtectedWorlds())
-                .thenReturn(Arrays.asList("world", "world_nether", "world_the_end"));
-        DataOperator<WorldSettings> dataOperator = mock(DataOperator.class);
-        Query<WorldSettings> query = mock(Query.class);
-        when(dataOperator.query()).thenReturn(query);
-        when(query.where(anyString())).thenReturn(query);
-        when(query.eq(any())).thenReturn(query);
-        when(query.first()).thenReturn(null);
-        when(query.delete()).thenReturn(0);
-
-        worldService = new WorldService();
-        UltiWorldsTestHelper.setField(worldService, "config", mockConfig);
-        UltiWorldsTestHelper.setField(worldService, "dataOperator", dataOperator);
-        UltiWorldsTestHelper.setField(worldService, "plugin", mockPlugin);
-
-        command = new WorldCommand();
-        UltiWorldsTestHelper.setField(command, "worldService", worldService);
-        UltiWorldsTestHelper.setField(command, "plugin", mockPlugin);
-        UltiWorldsTestHelper.setField(worldService, "deleteConfirmationWindow",
-                new DeleteConfirmationWindow(now::get));
-
-        container = Files.createTempDirectory("p17w2console").toFile();
-        worldFolder = new File(container, WORLD);
-        assertThat(new File(worldFolder, "region").mkdirs()).isTrue();
-        otherFolder = new File(container, OTHER);
-        assertThat(new File(otherFolder, "region").mkdirs()).isTrue();
-
-        console = mock(ConsoleCommandSender.class);
-        when(console.hasPermission(anyString())).thenReturn(true);
-        when(console.getName()).thenReturn("CONSOLE");
-
-        bukkit = mockStatic(Bukkit.class);
-        bukkit.when(() -> Bukkit.getWorld(anyString())).thenReturn(null);
-        bukkit.when(Bukkit::getWorldContainer).thenReturn(container);
+    void setUp(ServerMock server) throws Exception {
+        this.server = server;
+        UltiTools.getInstance().getConfig().set("language", "en");
+        console = new RecordingConsole();
+        storage = new DeleteTestStorage(server, worlds, config, temporary);
+        mount(MAIN);
+        mount(WORLD);
+        mount(OTHER);
     }
 
     @AfterEach
-    void tearDown() throws Exception {
-        bukkit.close();
-        deleteRecursively(container);
-        UltiWorldsTestHelper.tearDown();
-    }
-
-    private static void deleteRecursively(File file) {
-        File[] children = file.listFiles();
-        if (children != null) {
-            for (File child : children) {
-                deleteRecursively(child);
-            }
+    void tearDown() throws IllegalAccessException {
+        if (storage != null) {
+            storage.close();
         }
-        file.delete();
-    }
-
-    /**
-     * {@code WorldCommand#deleteWorld(CommandSender, String)}, called reflectively so that this
-     * class compiles against a command whose delete handler still takes a {@code Player} -- the
-     * shape before this change -- and fails there at run time, test by test, instead of stopping
-     * the whole test tree from compiling.
-     */
-    private void delete(CommandSender sender, String name) {
-        try {
-            WorldCommand.class.getMethod("deleteWorld", CommandSender.class, String.class)
-                    .invoke(command, sender, name);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("WorldCommand#deleteWorld(CommandSender, String) is not callable", e);
-        }
-    }
-
-    private List<String> sentTo(CommandSender sender) {
-        ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
-        verify(sender, atLeast(0)).sendMessage(sent.capture());
-        return sent.getAllValues();
     }
 
     @Test
-    @DisplayName("the first request deletes nothing and asks for the same command within 30 seconds")
     void theFirstRequestDeletesNothing() {
-        delete(console, WORLD);
-
-        assertThat(worldFolder).exists();
-        assertThat(new File(worldFolder, "region")).exists();
-        verify(mockPlugin).i18n("world.delete.confirm_console");
-        assertThat(sentTo(console)).containsExactly("world.delete.confirm_console");
+        request(WORLD);
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        assertThat(path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
+        assertThat(console.lines).containsExactly(confirmation(WORLD));
     }
 
     @Test
-    @DisplayName("repeating the same command inside the window deletes the world and reports it")
-    void aRepeatInsideTheWindowDeletes() {
-        delete(console, WORLD);
-        now.addAndGet(29_000L);
-        delete(console, WORLD);
+    void aConfirmedRemovalLeavesEverySaveByteAndReportsThePaperPath() throws IOException {
+        Path region = path(WORLD).resolve("region/r.0.0.mca");
+        byte[] saved = {19, 21, 26};
+        Files.write(region, saved);
 
-        assertThat(worldFolder).doesNotExist();
-        assertThat(sentTo(console)).containsExactly(
-                "world.delete.confirm_console", "world.delete.deleting", "world.delete.success");
+        request(WORLD);
+        request(WORLD);
+
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(Files.readAllBytes(region)).isEqualTo(saved);
+        assertThat(console.lines.getLast()).isEqualTo("World " + WORLD
+                + " was unloaded and removed from UltiWorlds management. The save remains at " + path(WORLD)
+                + ". Run /world load " + WORLD + " in game to reload it. To delete it permanently, stop the server and remove that directory manually.");
     }
 
     @Test
-    @DisplayName("a repeat exactly 30 seconds later still confirms")
-    void aRepeatAtTheBoundaryDeletes() {
-        delete(console, WORLD);
-        now.addAndGet(30_000L);
-        delete(console, WORLD);
+    void aConfirmedRemovalReportsThePaperPathInChinese() {
+        UltiTools.getInstance().getConfig().set("language", "zh");
 
-        assertThat(worldFolder).doesNotExist();
+        request(WORLD);
+        request(WORLD);
+
+        assertUnloadedWithSave();
+        assertThat(console.lines.getLast()).isEqualTo("世界 " + WORLD
+                + " 已卸载并移出 UltiWorlds 管理。存档仍在 " + path(WORLD) + "。可在游戏内执行 /world load " + WORLD
+                + " 重新加载。如需彻底删除，请停服后手动删除该目录。");
     }
 
     @Test
-    @DisplayName("a repeat after the window deletes nothing and starts a new window, which then works")
-    void aRepeatAfterTheWindowStartsAgain() {
-        delete(console, WORLD);
-        now.addAndGet(30_001L);
-        delete(console, WORLD);
+    void restartingWithThePersistedConfigDoesNotLoadTheRemovedWorld() throws Exception {
+        config.setLoadWorldsOnStart(List.of(WORLD, OTHER, "SCRATCHW"));
+        config.saveOperatorChange("load_worlds_on_start");
+        var plugin = config.getUltiToolsPlugin();
+        var database = plugin.getDataOperator(WorldSettings.class);
+        var index = Path.of(plugin.getResourceFolderPath(), "world-locations.properties");
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
+        assertThat(Files.readString(index)).contains(WORLD + ".name=" + WORLD);
+        worlds.getOrCreateSettings(WORLD);
+        worlds.getOrCreateSettings(OTHER);
 
-        assertThat(worldFolder).exists();
-        assertThat(sentTo(console)).containsExactly(
-                "world.delete.confirm_console", "world.delete.confirm_console");
+        request(WORLD);
+        request(WORLD);
 
-        now.addAndGet(10_000L);
-        delete(console, WORLD);
-        assertThat(worldFolder).as("the expired repeat opened a new window").doesNotExist();
+        WorldConfig restartedConfig = new WorldConfig(config.getConfigFilePath());
+        restartedConfig.init(plugin);
+        assertThat(restartedConfig.getLoadWorldsOnStart()).containsExactly(OTHER);
+        WorldService restarted = new WorldService();
+        UltiWorldsTestHelper.setField(restarted, "plugin", plugin);
+        UltiWorldsTestHelper.setField(restarted, "messages", messages);
+        UltiWorldsTestHelper.setField(restarted, "config", restartedConfig);
+        restarted.init();
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(server.getWorld(OTHER)).isNotNull();
+        assertThat(database.getAll()).extracting(WorldSettings::getWorldName).contains(OTHER).doesNotContain(WORLD);
+        assertThat(Files.readString(index)).contains(WORLD + ".name=" + WORLD);
     }
 
     @Test
-    @DisplayName("a repeat after this module deleted the world for another request deletes nothing and starts a new request")
-    void aRepeatAfterAnInModuleDeletionDeletesNothing() throws Exception {
-        delete(console, WORLD);
+    void aPlayerCanReloadARemovedSaveWithItsOriginalUuid() throws IOException {
+        var saved = server.getWorld(WORLD);
+        UUID uuid = saved.getUID();
+        PaperWorldMetadata.writeUuid(path(WORLD), uuid);
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
+        assertThat(worlds.changeSettings(WORLD, settings -> settings.setProtectBreak(true)).isProtectBreak()).isTrue();
+        storage.reopenOnCreate(WORLD);
+        request(WORLD);
+        request(WORLD);
+        assertUnloadedWithSave();
 
-        // Another request deletes the world through this module; then a different world is
-        // created under the same name.
-        assertThat(worldService.deleteWorld(WORLD)).isTrue();
-        assertThat(new File(worldFolder, "region").mkdirs()).isTrue();
-        File marker = new File(worldFolder, "replacement.marker");
-        assertThat(marker.createNewFile()).isTrue();
-        now.addAndGet(5_000L);
-        delete(console, WORLD);
+        var player = server.addPlayer();
+        player.setOp(true);
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
 
-        assertThat(marker).as("the world created afterwards survives the repeat").exists();
-        assertThat(sentTo(console)).containsExactly(
-                "world.delete.confirm_console", "world.delete.invalidated", "world.delete.confirm_console");
-
-        // Control: the voided repeat was recorded as a new request for the world there now, and
-        // repeating it inside the window confirms that one.
-        now.addAndGet(5_000L);
-        delete(console, WORLD);
-        assertThat(worldFolder).doesNotExist();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.load.success"),
+                player, Arg.string("world", WORLD)));
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        assertThat(server.getWorld(WORLD).getUID()).isEqualTo(uuid);
+        assertThat(worlds.getOrCreateSettings(WORLD).isProtectBreak()).isFalse();
+        assertThat(config.getLoadWorldsOnStart()).doesNotContain(WORLD);
     }
 
     @Test
-    @DisplayName("a clock that steps backwards between request and repeat does not confirm")
-    void aBackwardsClockDoesNotConfirm() {
-        delete(console, WORLD);
-        now.addAndGet(-1_000L);
-        delete(console, WORLD);
+    void aManuallyRemovedSaveCanBeRecreatedWithTheSameNameAndANewRecord() throws IOException {
+        UUID original = removeRecordedWorld();
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        storage.mountOnCreate();
+        var player = server.addPlayer();
+        player.setOp(true);
 
-        assertThat(worldFolder).exists();
-        assertThat(sentTo(console)).containsExactly(
-                "world.delete.confirm_console", "world.delete.confirm_console");
+        assertThat(server.dispatchCommand(player, "world create " + WORLD)).isTrue();
+
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.creating"),
+                player, Arg.string("world", WORLD)));
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.success"),
+                player, Arg.string("world", WORLD)));
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        UUID replacement = server.getWorld(WORLD).getUID();
+        assertThat(replacement).isNotEqualTo(original);
+        assertThat(Files.readString(locationIndex())).contains(WORLD + ".uuid=" + replacement).doesNotContain(original.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void aMissingSaveGetsAnExplicitLoadReplyWithoutCreatingAnything(String language) throws IOException {
+        removeRecordedWorld();
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        storage.mountOnCreate();
+        byte[] previous = Files.readAllBytes(locationIndex());
+        UltiTools.getInstance().getConfig().set("language", language);
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
+
+        String expected = language.equals("zh") ? "世界 " + WORLD + " 的存档已不在。可用 /world create " + WORLD + " 新建世界。"
+                : "The saved world " + WORLD + " is no longer on disk. Use /world create " + WORLD + " to create a new world.";
+        assertThat(PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage())).isEqualTo(expected);
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(path(WORLD)).doesNotExist();
+        assertThat(Files.readAllBytes(locationIndex())).isEqualTo(previous);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void creatingOverAVerifiedSaveReportsThatTheExistingSaveWasOpened(String language) throws IOException {
+        UUID original = removeRecordedWorld();
+        storage.reopenOnCreate(WORLD);
+        UltiTools.getInstance().getConfig().set("language", language);
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        String commandLine = "world create " + WORLD + (language.equals("zh") ? " NORMAL" : "");
+        assertThat(server.dispatchCommand(player, commandLine)).isTrue();
+
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.creating"),
+                player, Arg.string("world", WORLD)));
+        String expected = language.equals("zh") ? "已打开世界 " + WORLD + " 的现有存档，种子和世界类型参数未生效。"
+                : "Opened the existing save for world " + WORLD + ". Seed and world type options did not take effect.";
+        assertThat(PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage())).isEqualTo(expected);
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        assertThat(server.getWorld(WORLD).getUID()).isEqualTo(original);
     }
 
     @Test
-    @DisplayName("a different world name does not confirm the first one, and does not cancel it")
-    void aDifferentNameDoesNotConfirm() {
-        delete(console, WORLD);
-        now.addAndGet(5_000L);
-        delete(console, OTHER);
+    @DisabledOnOs(OS.WINDOWS)
+    void aRecordedDanglingLinkIsNotAnAbsentSave() throws IOException {
+        removeRecordedWorld();
+        byte[] previous = Files.readAllBytes(locationIndex());
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        Path missingTarget = temporary.resolve("missing-target");
+        Files.createSymbolicLink(path(WORLD), missingTarget);
+        storage.mountOnCreate();
+        var player = server.addPlayer();
+        player.setOp(true);
 
-        assertThat(worldFolder).exists();
-        assertThat(otherFolder).exists();
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.storage_unverified"),
+                player, Arg.string("world", WORLD)));
 
-        now.addAndGet(5_000L);
-        delete(console, WORLD);
-        assertThat(worldFolder).doesNotExist();
-        assertThat(otherFolder).exists();
+        assertThat(server.dispatchCommand(player, "world create " + WORLD)).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.creating"),
+                player, Arg.string("world", WORLD)));
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.failed"), player));
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(Files.readSymbolicLink(path(WORLD))).isEqualTo(missingTarget);
+        assertThat(missingTarget).doesNotExist();
+        assertThat(Files.readAllBytes(locationIndex())).isEqualTo(previous);
     }
 
-    @Test
-    @DisplayName("the same name in other letter case is a different command and does not confirm")
-    void aDifferentlyCasedNameDoesNotConfirm() {
-        delete(console, WORLD);
-        now.addAndGet(5_000L);
-        delete(console, "SCRATCHW");
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void wizardReportsOpeningAnExistingSaveAndTeleportsIntoIt(String language) throws IOException {
+        var saved = server.getWorld(WORLD);
+        UUID original = removeRecordedWorld();
+        storage.reopenOnCreate(WORLD);
+        UltiTools.getInstance().getConfig().set("language", language);
+        var player = server.addPlayer();
+        player.setOp(true);
+        var origin = server.getWorld(MAIN);
+        player.teleport(origin.getSpawnLocation());
 
-        assertThat(worldFolder).exists();
-    }
+        assertThat(server.dispatchCommand(player, "world wizard")).isTrue();
+        assertThat(player.isConversing()).isTrue();
+        List.of(WORLD, "1", "2", "n", "12345", "y").forEach(player::acceptConversationInput);
+        assertThat(player.isConversing()).isFalse();
+        var prompts = Stream.generate(player::nextComponentMessage).takeWhile(Objects::nonNull).toList();
+        assertThat(prompts).isNotEmpty();
+        assertThat(player.getWorld()).isSameAs(origin);
 
-    @Test
-    @DisplayName("a world protected between request and repeat is refused, and the refusal clears the request")
-    void aProtectedWorldIsRefusedEvenAfterConfirmation() {
-        delete(console, WORLD);
-        when(mockConfig.getProtectedWorlds()).thenReturn(Arrays.asList("world", WORLD));
-        now.addAndGet(5_000L);
-        delete(console, WORLD);
+        try {
+            new TestTime(server).advanceTicks(1);
 
-        assertThat(worldFolder).exists();
-        assertThat(new File(worldFolder, "region")).exists();
-        verify(mockPlugin).i18n("world.delete.protected");
-
-        // Unprotected again, still inside the first window: the refused repeat consumed the
-        // request, so this is a new first request, not a confirmation.
-        when(mockConfig.getProtectedWorlds()).thenReturn(Arrays.asList("world"));
-        now.addAndGet(5_000L);
-        delete(console, WORLD);
-        assertThat(worldFolder).exists();
-    }
-
-    @Test
-    @DisplayName("the default world is refused on the request and on the repeat, and nothing is recorded")
-    void theDefaultWorldIsRefused() {
-        File defaultFolder = new File(container, "world");
-        assertThat(new File(defaultFolder, "region").mkdirs()).isTrue();
-
-        delete(console, "world");
-        now.addAndGet(5_000L);
-        delete(console, "world");
-
-        assertThat(defaultFolder).exists();
-        assertThat(sentTo(console)).containsExactly("world.delete.default", "world.delete.default");
-    }
-
-    @Test
-    @DisplayName("a second repeat after a successful delete does nothing")
-    void aSecondRepeatAfterSuccessDoesNothing() {
-        delete(console, WORLD);
-        now.addAndGet(1_000L);
-        delete(console, WORLD);
-        assertThat(worldFolder).doesNotExist();
-        clearInvocations(console);
-
-        now.addAndGet(1_000L);
-        delete(console, WORLD);
-        assertThat(sentTo(console)).containsExactly("world.not_found");
-    }
-
-    @Test
-    @DisplayName("a pending request is consumed once: a folder recreated under the same name is not deleted by a third repeat")
-    void aRequestIsConsumedOnce() {
-        delete(console, WORLD);
-        now.addAndGet(1_000L);
-        delete(console, WORLD);
-        assertThat(worldFolder).doesNotExist();
-
-        assertThat(new File(worldFolder, "region").mkdirs()).isTrue();
-        clearInvocations(console);
-        now.addAndGet(1_000L);
-        delete(console, WORLD);
-
-        assertThat(worldFolder).as("recreated folder survives: no leftover confirmation").exists();
-        // Consumed, not merely voided by the deletion it confirmed: the third call finds no
-        // pending request at all, so it is a plain first request -- no "invalidated" line.
-        assertThat(sentTo(console)).containsExactly("world.delete.confirm_console");
-    }
-
-    @Test
-    @DisplayName("a missing world is refused and records nothing")
-    void aMissingWorldIsRefused() {
-        delete(console, "ghostw");
-        now.addAndGet(1_000L);
-        assertThat(new File(container, "ghostw").mkdirs()).isTrue();
-        delete(console, "ghostw");
-
-        assertThat(new File(container, "ghostw")).as("the refused request left nothing to confirm").exists();
-        assertThat(sentTo(console)).containsExactly("world.not_found", "world.delete.confirm_console");
-    }
-
-    @Test
-    @DisplayName("a sender that is neither a player nor the console (a command block) is refused and deletes nothing")
-    void aCommandBlockIsRefused() {
-        BlockCommandSender block = mock(BlockCommandSender.class);
-        when(block.hasPermission(anyString())).thenReturn(true);
-        when(block.getName()).thenReturn("@");
-
-        delete(block, WORLD);
-        now.addAndGet(1_000L);
-        delete(block, WORLD);
-
-        assertThat(worldFolder).exists();
-        assertThat(sentTo(block)).containsExactly(
-                "world.delete.sender_not_allowed", "world.delete.sender_not_allowed");
-    }
-
-    @Test
-    @DisplayName("RCON is refused and deletes nothing, while the console with the same steps is asked to confirm")
-    void rconIsRefused() {
-        // Maintainer decision 2026-09-24 (question 14, third follow-up): RCON stays refused.
-        // RemoteConsoleCommandSender is not a ConsoleCommandSender, so it never reaches the
-        // confirmation table.
-        org.bukkit.command.RemoteConsoleCommandSender rcon =
-                mock(org.bukkit.command.RemoteConsoleCommandSender.class);
-        when(rcon.hasPermission(anyString())).thenReturn(true);
-        when(rcon.getName()).thenReturn("Rcon");
-
-        delete(rcon, WORLD);
-        now.addAndGet(1_000L);
-        delete(rcon, WORLD);
-
-        assertThat(worldFolder).exists();
-        assertThat(sentTo(rcon)).containsExactly(
-                "world.delete.sender_not_allowed", "world.delete.sender_not_allowed");
-
-        // Control: the console, same world, same steps, is admitted and asked to confirm; and the
-        // refused RCON requests left nothing for the console's first request to confirm.
-        delete(console, WORLD);
-        assertThat(worldFolder).exists();
-        assertThat(sentTo(console)).containsExactly("world.delete.confirm_console");
-    }
-
-    @Test
-    @DisplayName("control: a player still gets the window, never the console confirmation")
-    void aPlayerStillGetsTheWindow() {
-        org.bukkit.entity.Player player =
-                UltiWorldsTestHelper.createMockPlayer("Admin", java.util.UUID.randomUUID());
-        List<List<Object>> opened = new ArrayList<>();
-        try (MockedConstruction<WorldDeleteConfirmPage> pages = DeleteConfirmPageDriver.intercept(opened)) {
-            delete(player, WORLD);
-            delete(player, WORLD);
+            String expected = language.equals("zh") ? "已打开世界 " + WORLD + " 的现有存档，种子、世界类型和结构生成参数未生效。"
+                    : "Opened the existing save for world " + WORLD + ". Seed, world type and structure generation options did not take effect.";
+            assertThat(PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage())).isEqualTo(expected);
+            assertThat(player.nextComponentMessage()).isNull();
+            assertThat(player.getWorld()).isSameAs(saved);
+            assertThat(player.getWorld().getUID()).isEqualTo(original);
+        } finally {
+            player.teleport(origin.getSpawnLocation());
         }
-        assertThat(opened).hasSize(2);
-        assertThat(worldFolder).exists();
-        verify(mockPlugin, org.mockito.Mockito.never()).i18n("world.delete.confirm_console");
+    }
+
+    @Test
+    void aReplacementSaveWithADifferentUuidIsNeitherLoadedNorOverwritten() throws IOException {
+        removeRecordedWorld();
+        byte[] previous = Files.readAllBytes(locationIndex());
+        Files.move(path(WORLD), temporary.resolve("manual-backup"));
+        PaperWorldMetadata.writeUuid(path(WORLD), UUID.randomUUID());
+        storage.mountOnCreate();
+        byte[] replacement = Files.readAllBytes(path(WORLD).resolve("data/paper/metadata.dat"));
+        var player = server.addPlayer();
+        player.setOp(true);
+
+        assertThat(server.dispatchCommand(player, "world load " + WORLD)).isTrue();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.storage_unverified"),
+                player, Arg.string("world", WORLD)));
+        assertThat(server.dispatchCommand(player, "world create " + WORLD)).isTrue();
+        player.nextComponentMessage();
+        assertThat(player.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.world.create.failed"), player));
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(Files.readAllBytes(path(WORLD).resolve("data/paper/metadata.dat"))).isEqualTo(replacement);
+        assertThat(Files.readAllBytes(locationIndex())).isEqualTo(previous);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {29_000, 30_000})
+    void repeatInsideOrAtTheBoundaryDeletes(long elapsed) {
+        request(WORLD);
+        storage.advanceMillis(elapsed);
+        request(WORLD);
+        assertUnloadedWithSave();
+        assertThat(console.lines).containsExactly(confirmation(WORLD), message("deleting", WORLD),
+                deleteReply("success", Arg.string("world", WORLD), Arg.string("path", path(WORLD).toString())));
+    }
+
+    @Test
+    void aRepeatAfterTheWindowStartsAgain() {
+        request(WORLD);
+        storage.advanceMillis(30_001);
+        request(WORLD);
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(console.lines).containsExactly(confirmation(WORLD), confirmation(WORLD));
+        storage.advanceMillis(10_000);
+        request(WORLD);
+        assertUnloadedWithSave();
+    }
+
+    @Test
+    void aRepeatAfterAnInModuleDeletionDeletesNothing() throws IOException {
+        request(WORLD);
+        assertThat(worlds.deleteWorld(WORLD)).isPresent();
+        mount(WORLD);
+        Path marker = Files.createFile(path(WORLD).resolve("replacement.marker"));
+        storage.advanceMillis(5_000);
+        request(WORLD);
+        assertThat(marker).isRegularFile();
+        assertThat(server.getWorld(WORLD)).isNotNull();
+        assertThat(console.lines).containsExactly(confirmation(WORLD), message("invalidated", WORLD), confirmation(WORLD));
+        storage.advanceMillis(5_000);
+        request(WORLD);
+        assertUnloadedWithSave();
+    }
+
+    @Test
+    void aBackwardsClockDoesNotConfirm() {
+        request(WORLD);
+        storage.advanceMillis(-1_000);
+        request(WORLD);
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(console.lines).containsExactly(confirmation(WORLD), confirmation(WORLD));
+    }
+
+    @Test
+    void aDifferentNameDoesNotConfirm() {
+        request(WORLD);
+        storage.advanceMillis(5_000);
+        request(OTHER);
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(path(OTHER)).isDirectory();
+        storage.advanceMillis(5_000);
+        request(WORLD);
+        assertUnloadedWithSave();
+        assertThat(server.getWorld(OTHER)).isNotNull();
+        assertThat(path(OTHER)).isDirectory();
+    }
+
+    @Test
+    void aDifferentlyCasedNameDoesNotConfirm() {
+        storage.alias("SCRATCHW", server.getWorld(WORLD));
+        request(WORLD);
+        storage.advanceMillis(5_000);
+        request("SCRATCHW");
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(console.lines).containsExactly(confirmation(WORLD), confirmation("SCRATCHW"));
+    }
+
+    @Test
+    void aProtectedWorldIsRefusedEvenAfterConfirmation() {
+        request(WORLD);
+        config.setProtectedWorlds(List.of(MAIN, WORLD));
+        storage.advanceMillis(5_000);
+        request(WORLD);
+        assertThat(path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
+        assertThat(console.lines).containsExactly(confirmation(WORLD), message("protected", WORLD));
+        config.setProtectedWorlds(List.of(MAIN));
+        storage.advanceMillis(5_000);
+        request(WORLD);
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(console.lines).endsWith(confirmation(WORLD));
+    }
+
+    @Test
+    void theDefaultWorldIsRefused() {
+        request(MAIN);
+        storage.advanceMillis(5_000);
+        request(MAIN);
+        assertThat(path(MAIN)).isDirectory();
+        String refusal = deleteReply("default");
+        assertThat(console.lines).containsExactly(refusal, refusal);
+    }
+
+    @Test
+    void aSecondRepeatAfterSuccessStartsANewConfirmationForTheVerifiedSave() throws IOException {
+        UUID uuid = server.getWorld(WORLD).getUID();
+        PaperWorldMetadata.writeUuid(path(WORLD), uuid);
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
+        request(WORLD);
+        storage.advanceMillis(1_000);
+        request(WORLD);
+        assertUnloadedWithSave();
+        console.lines.clear();
+        storage.advanceMillis(1_000);
+        request(WORLD);
+        assertThat(console.lines).containsExactly(confirmation(WORLD));
+        assertUnloadedWithSave();
+    }
+
+    @Test
+    void aRequestIsConsumedOnce() throws IOException {
+        request(WORLD);
+        storage.advanceMillis(1_000);
+        request(WORLD);
+        assertUnloadedWithSave();
+        mount(WORLD);
+        console.lines.clear();
+        storage.advanceMillis(1_000);
+        request(WORLD);
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(console.lines).containsExactly(confirmation(WORLD));
+    }
+
+    @Test
+    void aMissingWorldIsRefused() throws IOException {
+        String missing = "ghostw";
+        request(missing);
+        storage.advanceMillis(1_000);
+        mount(missing);
+        request(missing);
+        assertThat(path(missing)).isDirectory();
+        assertThat(console.lines).containsExactly(unverified(missing), confirmation(missing));
+    }
+
+    @Test
+    void aCommandBlockIsRefused() {
+        assertRefused(mock(BlockCommandSender.class, CALLS_REAL_METHODS));
+    }
+
+    @Test
+    void rconIsRefused() {
+        assertRefused(mock(RemoteConsoleCommandSender.class, CALLS_REAL_METHODS));
+        request(WORLD);
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(console.lines).containsExactly(confirmation(WORLD));
+    }
+
+    @Test
+    void aPlayerStillGetsTheWindow() {
+        var player = server.addPlayer();
+        player.setOp(true);
+        var time = new TestTime(server);
+        assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
+        time.advanceTicks(1);
+        var first = player.getOpenInventory().getTopInventory();
+        assertThat(first.getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
+        time.advanceTicks(1);
+        var second = player.getOpenInventory().getTopInventory();
+        assertThat(second).isNotSameAs(first);
+        assertThat(second.getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(player.nextComponentMessage()).isNull();
+    }
+
+    private void assertRefused(CommandSender sender) {
+        doReturn(true).when(sender).hasPermission(anyString());
+        command.deleteWorld(sender, WORLD);
+        storage.advanceMillis(1_000);
+        command.deleteWorld(sender, WORLD);
+        assertThat(path(WORLD)).isDirectory();
+        verify(sender, times(2)).sendMessage(messages.render(messages.key("worlds.world.delete.sender_not_allowed"), sender));
+    }
+
+    private Path path(String name) {
+        return storage.path(name);
+    }
+
+    private void assertUnloadedWithSave() {
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
+    }
+
+    private UUID removeRecordedWorld() throws IOException {
+        UUID uuid = server.getWorld(WORLD).getUID();
+        PaperWorldMetadata.writeUuid(path(WORLD), uuid);
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
+        request(WORLD);
+        request(WORLD);
+        assertUnloadedWithSave();
+        return uuid;
+    }
+
+    private Path locationIndex() {
+        return Path.of(config.getUltiToolsPlugin().getResourceFolderPath(), "world-locations.properties");
+    }
+
+    private void mount(String name) throws IOException {
+        storage.mount(name);
+    }
+
+    private void request(String name) {
+        assertThat(server.dispatchCommand(console, "world delete " + name)).isTrue();
+    }
+
+    private String confirmation(String name) {
+        return deleteReply("confirm_console", Arg.string("world", name), Arg.string("seconds", "30"));
+    }
+
+    private String message(String key, String name) {
+        return deleteReply(key, Arg.string("world", name));
+    }
+
+    private String unverified(String name) {
+        return render("worlds.world.storage_unverified", Arg.string("world", name));
+    }
+
+    private String deleteReply(String key, Arg... args) {
+        return render("worlds.world.delete." + key, args);
+    }
+
+    private String render(String key, Arg... args) {
+        return PlainTextComponentSerializer.plainText().serialize(messages.render(messages.key(key), console, args));
+    }
+
+    private static final class RecordingConsole extends ConsoleCommandSenderMock {
+        private final List<String> lines = new ArrayList<>();
+        private final String name = UUID.randomUUID().toString();
+
+        @Override
+        public String getName() {
+            return name;
+        }
+
+        @Override
+        public void sendMessage(Component message) {
+            lines.add(PlainTextComponentSerializer.plainText().serialize(message));
+        }
     }
 }

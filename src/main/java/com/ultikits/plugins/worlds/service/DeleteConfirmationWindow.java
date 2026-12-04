@@ -15,18 +15,17 @@ import java.util.function.LongSupplier;
  * measured on a monotonic clock (changes to the system time neither lengthen nor shorten it). The
  * single predicate is {@link #isInside(long, long)}.
  *
- * <p><b>Deletions through this module.</b> {@link WorldService#deleteWorld(String)} records, before
- * it removes anything, that a world by that name is being deleted ({@link #invalidate(String)}). A
- * confirmation is void if such a record is at or after the time it was requested
- * ({@link #deletedSince(String, long)}): a world deleted through this module and created again under
- * the same name is never deleted on a confirmation given before that deletion -- also when the
- * deletion failed part-way, because the record is written first. A record matters only while a
+ * <p><b>Removals through this module.</b> {@link WorldService#deleteWorld(String)} records, before
+ * unloading anything, that a world by that name is being removed ({@link #invalidate(String)}).
+ * A confirmation is void if such a record is at or after the time it was requested
+ * ({@link #deletedSince(String, long)}): an earlier confirmation cannot unload a world loaded
+ * again under the same name, even when the intervening removal failed. A record matters only while a
  * confirmation older than it can still be inside the window, so records older than the window are
  * dropped whenever one is written, and uniquely named worlds do not accumulate.
  *
  * <p><b>What this deliberately does not do.</b> It does not try to recognise "the same world". A
- * world deleted by another plugin or by hand, and created again under the same name within the
- * window, is deleted by a confirmation given for its predecessor. That limit is bounded by the
+ * world replaced outside this module under the same name within the window can be unloaded by
+ * a confirmation given for its predecessor. That limit is bounded by the
  * window and is documented (maintainer decision of 2026-09-24, after an identity check was tried
  * and each refinement of it drew a new counter-case).
  *

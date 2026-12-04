@@ -58,7 +58,6 @@ class UnusableConfigValuesTest {
     void setUp() throws Exception {
         UltiWorldsTestHelper.setUp();
         plugin = UltiWorldsTestHelper.getMockPlugin();
-        when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
         config = UltiWorldsTestHelper.createDefaultConfig();
         DataOperator<WorldSettings> data = mock(DataOperator.class);
         Query<WorldSettings> query = mock(Query.class);
@@ -69,6 +68,7 @@ class UnusableConfigValuesTest {
         service = new WorldService();
         UltiWorldsTestHelper.setField(service, "config", config);
         UltiWorldsTestHelper.setField(service, "plugin", plugin);
+        UltiWorldsTestHelper.setField(service, "messages", UltiWorldsTestHelper.messages());
     }
 
     @AfterEach
@@ -136,7 +136,7 @@ class UnusableConfigValuesTest {
         WorldCommand command = new WorldCommand();
         WorldService worldService = mock(WorldService.class);
         UltiWorldsTestHelper.setField(command, "worldService", worldService);
-        UltiWorldsTestHelper.setField(command, "plugin", plugin);
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
         when(worldService.getConfig()).thenReturn(config);
         WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
         settings.setIcon("GRASS_BLOCK");
@@ -152,7 +152,9 @@ class UnusableConfigValuesTest {
             command.setWorldOption(player, "world", "icon", "grass_blok");
             assertThat(settings.getIcon()).isEqualTo("GRASS_BLOCK");
             verify(worldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(CatalogueText.text("en", "world.set.invalid_icon").replace("{VALUE}", "grass_blok"));
+            var messages = UltiWorldsTestHelper.messages();
+            verify(player).sendMessage(messages.render(messages.key("worlds.world.set.invalid_icon"), player,
+                    com.ultikits.ultitools.text.Arg.string("value", "grass_blok")));
 
             command.setWorldOption(player, "world", "icon", "diamond_block");
             assertThat(settings.getIcon()).as("control: a real item is stored").isEqualTo("DIAMOND_BLOCK");

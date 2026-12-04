@@ -1,16 +1,19 @@
 package com.ultikits.plugins.worlds.commands;
 
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
 import com.ultikits.plugins.worlds.conversation.WorldCreateConversation;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.gui.WorldDeleteConfirmPage;
 import com.ultikits.plugins.worlds.gui.WorldListPage;
 import com.ultikits.plugins.worlds.service.DeleteConfirmationWindow;
 import com.ultikits.plugins.worlds.service.WorldService;
-import com.ultikits.plugins.worlds.util.Placeholders;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.command.*;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.ui.UiService;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -21,13 +24,12 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 
-import java.io.File;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * World management command executor.
@@ -45,7 +47,7 @@ import java.util.stream.Collectors;
 @CmdExecutor(
     alias = {"world", "worlds"},
     permission = "ultiworlds.use",
-    description = "command.description"
+    description = "worlds.command.description"
 )
 public class WorldCommand extends BaseCommandExecutor {
 
@@ -57,7 +59,13 @@ public class WorldCommand extends BaseCommandExecutor {
             "autounload", "protectbreak", "protectplace", "protectinteract", "protectexplosion");
 
     @Autowired
-    private UltiToolsPlugin plugin;
+    private Messages messages;
+
+    @Autowired
+    private UiService ui;
+
+    @Autowired
+    private Scheduler scheduler;
 
     @Autowired
     private WorldService worldService;
@@ -71,7 +79,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "")
     public void openWorldList(@CmdSender Player player) {
-        new WorldListPage(player, worldService, plugin).open();
+        new WorldListPage(player, worldService, ui, scheduler, messages).open();
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
@@ -81,13 +89,13 @@ public class WorldCommand extends BaseCommandExecutor {
         // (UltiKits/UltiWorlds#48).
         List<World> worlds = worldService.getVisibleWorlds();
         
-        player.sendMessage(i18n("world.list.header").replace("{COUNT}", String.valueOf(worlds.size())));
+        messages.send(player, messages.key("worlds.world.list.header"), Arg.string("count", String.valueOf(worlds.size())));
         for (World world : worlds) {
             WorldSettings settings = worldService.getOrCreateSettings(world.getName());
             String displayName = settings.getDisplayName() != null ? settings.getDisplayName() : world.getName();
-            player.sendMessage(Placeholders.fill(i18n("world.list.item"),
-                "{NAME}", displayName,
-                "{PLAYERS}", String.valueOf(world.getPlayers().size())));
+            messages.send(player, messages.key("worlds.world.list.item"),
+                Arg.string("name", displayName),
+                Arg.string("players", String.valueOf(world.getPlayers().size())));
         }
     }
     
@@ -96,7 +104,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdCD(5)
     public void teleportToWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         if (!worldService.getConfig().isTpToWorldEnabled()) {
-            player.sendMessage(i18n("world.tp.disabled"));
+            messages.send(player, messages.key("worlds.world.tp.disabled"));
             return;
         }
         
@@ -109,33 +117,27 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdMapping(format = "wizard")
     public void startWizard(@CmdSender Player player) {
         if (!player.hasPermission("ultiworlds.admin.create")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
-        WorldCreateConversation.start(player, worldService, plugin);
+        new WorldCreateConversation(worldService, messages, scheduler).beginConversation(player);
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "create <name>")
     public void createWorld(@CmdSender Player player, @CmdParam("name") String name) {
         if (!player.hasPermission("ultiworlds.admin.create")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
         if (Bukkit.getWorld(name) != null) {
-            player.sendMessage(i18n("world.create.exists").replace("{WORLD}", name));
+            messages.send(player, messages.key("worlds.world.create.exists"), Arg.string("world", name));
             return;
         }
         
-        player.sendMessage(i18n("world.create.creating").replace("{WORLD}", name));
-        
-        if (worldService.createWorld(name, World.Environment.NORMAL, WorldType.NORMAL, null)) {
-            player.sendMessage(i18n("world.create.success").replace("{WORLD}", name));
-        } else {
-            player.sendMessage(i18n("world.create.failed"));
-        }
+        createWorldWithEnvironment(player, name, World.Environment.NORMAL);
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
@@ -144,7 +146,7 @@ public class WorldCommand extends BaseCommandExecutor {
                                     @CmdParam("name") String name,
                                     @CmdParam(value = "type", suggest = "suggestWorldTypes") String type) {
         if (!player.hasPermission("ultiworlds.admin.create")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
@@ -152,16 +154,20 @@ public class WorldCommand extends BaseCommandExecutor {
         try {
             environment = World.Environment.valueOf(type.toUpperCase());
         } catch (Exception e) {
-            player.sendMessage(i18n("world.create.invalid_type"));
+            messages.send(player, messages.key("worlds.world.create.invalid_type"));
             return;
         }
         
-        player.sendMessage(i18n("world.create.creating").replace("{WORLD}", name));
-        
-        if (worldService.createWorld(name, environment, WorldType.NORMAL, null)) {
-            player.sendMessage(i18n("world.create.success").replace("{WORLD}", name));
-        } else {
-            player.sendMessage(i18n("world.create.failed"));
+        createWorldWithEnvironment(player, name, environment);
+    }
+
+    private void createWorldWithEnvironment(Player player, String name, World.Environment environment) {
+        Arg world = Arg.string("world", name);
+        messages.send(player, messages.key("worlds.world.create.creating"), world);
+        switch (worldService.createWorld(name, environment, WorldType.NORMAL, null)) {
+            case CREATED -> messages.send(player, messages.key("worlds.world.create.success"), world);
+            case OPENED_EXISTING -> messages.send(player, messages.key("worlds.world.create.opened_existing"), world);
+            case FAILED -> messages.send(player, messages.key("worlds.world.create.failed"));
         }
     }
     
@@ -169,20 +175,30 @@ public class WorldCommand extends BaseCommandExecutor {
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "load <name>")
-    public void loadWorld(@CmdSender Player player, @CmdParam("name") String name) {
+    public void loadWorld(@CmdSender Player player, @CmdParam(value = "name", suggest = "suggestSavedWorlds") String name) {
         if (!player.hasPermission("ultiworlds.admin.load")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
 
-        if (!requireLoadableWorld(player, name)) {
+        if (!WorldService.isFilesystemSafeWorldName(name)) {
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", name));
             return;
+        }
+        if (Bukkit.getWorld(name) == null) {
+            WorldService.LoadAvailability availability = worldService.loadAvailability(name);
+            if (availability != WorldService.LoadAvailability.AVAILABLE) {
+                var reply = availability == WorldService.LoadAvailability.MISSING
+                        ? messages.key("worlds.world.load.save_missing") : messages.key("worlds.world.storage_unverified");
+                messages.send(player, reply, Arg.string("world", name));
+                return;
+            }
         }
 
         if (worldService.loadWorld(name)) {
-            player.sendMessage(i18n("world.load.success").replace("{WORLD}", name));
+            messages.send(player, messages.key("worlds.world.load.success"), Arg.string("world", name));
         } else {
-            player.sendMessage(i18n("world.load.failed"));
+            messages.send(player, messages.key("worlds.world.load.failed"));
         }
     }
     
@@ -190,7 +206,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdMapping(format = "unload <name>")
     public void unloadWorld(@CmdSender Player player, @CmdParam(value = "name", suggest = "suggestWorlds") String name) {
         if (!player.hasPermission("ultiworlds.admin.unload")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
@@ -198,25 +214,25 @@ public class WorldCommand extends BaseCommandExecutor {
         // name.toLowerCase(Locale.ROOT), so an exact comparison here lets "/world unload LOBBY"
         // past the guard and then unloads the real "lobby".
         if (name.equalsIgnoreCase(worldService.getConfig().getDefaultWorld())) {
-            player.sendMessage(i18n("world.unload.default"));
+            messages.send(player, messages.key("worlds.world.unload.default"));
             return;
         }
         
         if (worldService.unloadWorld(name, true)) {
-            player.sendMessage(i18n("world.unload.success").replace("{WORLD}", name));
+            messages.send(player, messages.key("worlds.world.unload.success"), Arg.string("world", name));
         } else {
-            player.sendMessage(i18n("world.unload.failed"));
+            messages.send(player, messages.key("worlds.world.unload.failed"));
         }
     }
     
     @CmdMapping(format = "delete <name>")
-    public void deleteWorld(@CmdSender CommandSender sender, @CmdParam(value = "name", suggest = "suggestWorlds") String name) {
+    public void deleteWorld(@CmdSender CommandSender sender, @CmdParam(value = "name", suggest = "suggestSavedWorlds") String name) {
         // The class admits any non-player sender, but this command is opened to the server console
         // only (UltiKits/UltiWorlds#19): a command block, a minecart or an /execute proxy repeating
         // the same line would otherwise confirm a deletion with no one at the keyboard.
         boolean fromConsole = sender instanceof ConsoleCommandSender;
         if (!(sender instanceof Player) && !fromConsole) {
-            sender.sendMessage(i18n("world.delete.sender_not_allowed"));
+            messages.send(sender, messages.key("worlds.world.delete.sender_not_allowed"));
             return;
         }
 
@@ -230,12 +246,9 @@ public class WorldCommand extends BaseCommandExecutor {
         }
 
         if (sender instanceof Player) {
-            // Deleting a world cannot be undone, so this command only asks: the deletion happens
-            // when the player presses confirm on this page, and cancelling or closing it deletes
-            // nothing (UltiKits/UltiWorlds#19). The page repeats the refusals above at that
-            // moment, because the world's protection or the player's permission can change while
-            // it is open.
-            new WorldDeleteConfirmPage((Player) sender, worldService, name, plugin).open();
+            // Only confirming this page removes the world from management; cancelling or closing it
+            // takes no action (UltiKits/UltiWorlds#19). The page rechecks permission and protection.
+            new WorldDeleteConfirmPage((Player) sender, worldService, name, ui, scheduler, messages).open();
             return;
         }
 
@@ -247,20 +260,17 @@ public class WorldCommand extends BaseCommandExecutor {
             sender.getName(), name, worldService.getDeleteConfirmationWindow());
         if (outcome != ConsoleDeleteConfirmations.Outcome.CONFIRMED) {
             if (outcome == ConsoleDeleteConfirmations.Outcome.INVALIDATED) {
-                sender.sendMessage(i18n("world.delete.invalidated").replace("{WORLD}", name));
+                messages.send(sender, messages.key("worlds.world.delete.invalidated"), Arg.string("world", name));
             }
-            sender.sendMessage(i18n("world.delete.confirm_console")
-                .replace("{WORLD}", name)
-                .replace("{SECONDS}", String.valueOf(DeleteConfirmationWindow.WINDOW_SECONDS)));
+            messages.send(sender, messages.key("worlds.world.delete.confirm_console"),
+                Arg.string("world", name),
+                Arg.string("seconds", String.valueOf(DeleteConfirmationWindow.WINDOW_SECONDS)));
             return;
         }
 
-        sender.sendMessage(i18n("world.delete.deleting").replace("{WORLD}", name));
-        if (worldService.deleteWorld(name)) {
-            sender.sendMessage(i18n("world.delete.success").replace("{WORLD}", name));
-        } else {
-            sender.sendMessage(i18n("world.delete.failed"));
-        }
+        messages.send(sender, messages.key("worlds.world.delete.deleting"), Arg.string("world", name));
+        worldService.deleteWorld(name).ifPresentOrElse(success -> messages.send(sender, success),
+                () -> messages.send(sender, messages.key("worlds.world.delete.failed")));
     }
 
     /**
@@ -270,11 +280,11 @@ public class WorldCommand extends BaseCommandExecutor {
      */
     private boolean passesDeleteChecks(CommandSender sender, String name) {
         if (!sender.hasPermission("ultiworlds.admin.delete")) {
-            sender.sendMessage(i18n("error.no_permission"));
+            messages.send(sender, messages.key("worlds.error.no_permission"));
             return false;
         }
 
-        if (!requireDeletableWorld(sender, name)) {
+        if (!requireKnownWorldStorage(sender, name)) {
             return false;
         }
 
@@ -283,14 +293,14 @@ public class WorldCommand extends BaseCommandExecutor {
         // reason is that it is the default world -- a statement about the operator's own
         // configuration has to be true.
         if (name.equalsIgnoreCase(worldService.getConfig().getDefaultWorld())) {
-            sender.sendMessage(i18n("world.delete.default"));
+            messages.send(sender, messages.key("worlds.world.delete.default"));
             return false;
         }
 
         // WorldService#deleteWorld refuses this on its own -- asking here only decides WHICH
         // message the sender gets, so that a protected world is not reported as a generic failure.
         if (worldService.isDeleteProtected(name)) {
-            sender.sendMessage(i18n("world.delete.protected").replace("{WORLD}", name));
+            messages.send(sender, messages.key("worlds.world.delete.protected"), Arg.string("world", name));
             return false;
         }
         return true;
@@ -305,13 +315,13 @@ public class WorldCommand extends BaseCommandExecutor {
                                @CmdParam(value = "option", suggest = "suggestOptions") String option,
                                @CmdParam(value = "value", suggest = "suggestBooleans") String value) {
         if (!player.hasPermission("ultiworlds.admin.settings")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
             return;
         }
         
@@ -322,7 +332,7 @@ public class WorldCommand extends BaseCommandExecutor {
             } else if (value.equalsIgnoreCase("false") || value.equalsIgnoreCase("off") || value.equals("0")) {
                 boolValue = Boolean.FALSE;
             } else {
-                player.sendMessage(i18n("error.invalid_value"));
+                messages.send(player, messages.key("worlds.error.invalid_value"));
                 return;
             }
         }
@@ -384,7 +394,7 @@ public class WorldCommand extends BaseCommandExecutor {
                 // A name that is no item was stored and silently shown as the default icon.
                 Material icon = Material.matchMaterial(value);
                 if (icon == null || !icon.isItem()) {
-                    player.sendMessage(Placeholders.fill(i18n("world.set.invalid_icon"), "{VALUE}", value));
+                    messages.send(player, messages.key("worlds.world.set.invalid_icon"), Arg.string("value", value));
                     return;
                 }
                 change = settings -> settings.setIcon(icon.name());
@@ -395,12 +405,12 @@ public class WorldCommand extends BaseCommandExecutor {
                     change = settings -> settings.setDifficulty(diff.name());
                     newDifficulty = diff;
                 } catch (IllegalArgumentException e) {
-                    player.sendMessage(i18n("error.invalid_difficulty"));
+                    messages.send(player, messages.key("worlds.error.invalid_difficulty"));
                     return;
                 }
                 break;
             default:
-                player.sendMessage(i18n("world.set.invalid_option"));
+                messages.send(player, messages.key("worlds.world.set.invalid_option"));
                 return;
         }
         
@@ -417,10 +427,10 @@ public class WorldCommand extends BaseCommandExecutor {
             }
         }
         // One pass: a value (a description, say) is shown as written, never rescanned for {WORLD}.
-        player.sendMessage(Placeholders.fill(i18n("world.set.success"),
-            "{OPTION}", option,
-            "{VALUE}", value,
-            "{WORLD}", worldName));
+        messages.send(player, messages.key("worlds.world.set.success"),
+            Arg.string("option", option),
+            Arg.string("value", value),
+            Arg.string("world", worldName));
     }
     
     // ==================== Protection Commands ====================
@@ -429,38 +439,38 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdMapping(format = "protect <world>")
     public void protectWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         if (!player.hasPermission("ultiworlds.admin.protect")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
             return;
         }
         
         worldService.changeSettings(world.getName(), WorldSettings::enableFullProtection);
         
-        player.sendMessage(i18n("world.protect.enabled").replace("{WORLD}", worldName));
+        messages.send(player, messages.key("worlds.world.protect.enabled"), Arg.string("world", worldName));
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "unprotect <world>")
     public void unprotectWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         if (!player.hasPermission("ultiworlds.admin.protect")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
             return;
         }
         
         worldService.changeSettings(world.getName(), WorldSettings::disableAllProtection);
         
-        player.sendMessage(i18n("world.protect.disabled").replace("{WORLD}", worldName));
+        messages.send(player, messages.key("worlds.world.protect.disabled"), Arg.string("world", worldName));
     }
     
     // ==================== Block Commands ====================
@@ -469,13 +479,13 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdMapping(format = "block <world>")
     public void blockWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         if (!player.hasPermission("ultiworlds.admin.block")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
             return;
         }
         
@@ -489,29 +499,29 @@ public class WorldCommand extends BaseCommandExecutor {
         
         for (Player p : world.getPlayers()) {
             p.teleport(defaultWorld.getSpawnLocation());
-            p.sendMessage(i18n("world.block.kicked").replace("{WORLD}", worldName));
+            messages.send(p, messages.key("worlds.world.block.kicked"), Arg.string("world", worldName));
         }
         
-        player.sendMessage(i18n("world.block.enabled").replace("{WORLD}", worldName));
+        messages.send(player, messages.key("worlds.world.block.enabled"), Arg.string("world", worldName));
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "unblock <world>")
     public void unblockWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         if (!player.hasPermission("ultiworlds.admin.block")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
             return;
         }
         
         worldService.changeSettings(world.getName(), settings -> settings.setBlocked(false));
         
-        player.sendMessage(i18n("world.block.disabled").replace("{WORLD}", worldName));
+        messages.send(player, messages.key("worlds.world.block.disabled"), Arg.string("world", worldName));
     }
     
     // ==================== Other Commands ====================
@@ -520,12 +530,12 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdMapping(format = "setspawn")
     public void setWorldSpawn(@CmdSender Player player) {
         if (!player.hasPermission("ultiworlds.admin.setspawn")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
         
         worldService.setWorldSpawn(player.getWorld().getName(), player.getLocation());
-        player.sendMessage(i18n("world.setspawn.success").replace("{WORLD}", player.getWorld().getName()));
+        messages.send(player, messages.key("worlds.world.setspawn.success"), Arg.string("world", player.getWorld().getName()));
     }
     
     // ==================== Difficulty Command ====================
@@ -536,13 +546,13 @@ public class WorldCommand extends BaseCommandExecutor {
                               @CmdParam(value = "world", suggest = "suggestWorlds") String worldName,
                               @CmdParam(value = "level", suggest = "suggestDifficulties") String level) {
         if (!player.hasPermission("ultiworlds.admin.settings")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
 
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            player.sendMessage(i18n("error.world_not_found").replace("%world%", worldName));
+            messages.send(player, messages.key("worlds.error.world_not_found"), Arg.string("world", worldName));
             return;
         }
 
@@ -550,16 +560,16 @@ public class WorldCommand extends BaseCommandExecutor {
         try {
             difficulty = Difficulty.valueOf(level.toUpperCase());
         } catch (IllegalArgumentException e) {
-            player.sendMessage(i18n("error.invalid_difficulty"));
+            messages.send(player, messages.key("worlds.error.invalid_difficulty"));
             return;
         }
 
         worldService.changeSettings(world.getName(), settings -> settings.setDifficulty(difficulty.name()));
         world.setDifficulty(difficulty);
 
-        player.sendMessage(i18n("success.difficulty_set")
-            .replace("%value%", difficulty.name())
-            .replace("%world%", worldName));
+        messages.send(player, messages.key("worlds.success.difficulty_set"),
+            Arg.string("value", difficulty.name()),
+            Arg.string("world", worldName));
     }
 
     // ==================== Post-Teleport Command Management ====================
@@ -570,7 +580,7 @@ public class WorldCommand extends BaseCommandExecutor {
                            @CmdParam(value = "world", suggest = "suggestWorlds") String worldName,
                            @CmdParam("command") String[] command) {
         if (!player.hasPermission("ultiworlds.admin.settings")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
 
@@ -583,7 +593,7 @@ public class WorldCommand extends BaseCommandExecutor {
         // signal to refuse, not a NullPointerException to guard against.
         String joinedCommand = String.join(" ", command);
         if (joinedCommand.isEmpty()) {
-            player.sendMessage(i18n("error.invalid_value"));
+            messages.send(player, messages.key("worlds.error.invalid_value"));
             return;
         }
 
@@ -597,7 +607,7 @@ public class WorldCommand extends BaseCommandExecutor {
             }
         });
 
-        player.sendMessage(i18n("success.post_cmd_added").replace("%world%", worldName));
+        messages.send(player, messages.key("worlds.success.post_cmd_added"), Arg.string("world", worldName));
     }
 
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
@@ -605,7 +615,7 @@ public class WorldCommand extends BaseCommandExecutor {
     public void listPostCmd(@CmdSender Player player,
                             @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         if (!player.hasPermission("ultiworlds.admin.settings")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
 
@@ -616,12 +626,12 @@ public class WorldCommand extends BaseCommandExecutor {
         WorldSettings settings = worldService.getOrCreateSettings(serverNameOf(worldName));
         String commands = settings.getPostTeleportCommands();
 
-        player.sendMessage(i18n("success.post_cmd_list_header").replace("%world%", worldName));
+        messages.send(player, messages.key("worlds.success.post_cmd_list_header"), Arg.string("world", worldName));
         if (commands == null || commands.isEmpty()) {
-            player.sendMessage(i18n("success.post_cmd_empty"));
+            messages.send(player, messages.key("worlds.success.post_cmd_empty"));
         } else {
             for (String cmd : commands.split("\\n")) {
-                player.sendMessage(i18n("success.post_cmd_list_item").replace("%command%", cmd.trim()));
+                messages.send(player, messages.key("worlds.success.post_cmd_list_item"), Arg.string("command", cmd.trim()));
             }
         }
     }
@@ -631,7 +641,7 @@ public class WorldCommand extends BaseCommandExecutor {
     public void clearPostCmd(@CmdSender Player player,
                              @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         if (!player.hasPermission("ultiworlds.admin.settings")) {
-            player.sendMessage(i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return;
         }
 
@@ -641,7 +651,7 @@ public class WorldCommand extends BaseCommandExecutor {
 
         worldService.changeSettings(serverNameOf(worldName), settings -> settings.setPostTeleportCommands(null));
 
-        player.sendMessage(i18n("success.post_cmd_cleared").replace("%world%", worldName));
+        messages.send(player, messages.key("worlds.success.post_cmd_cleared"), Arg.string("world", worldName));
     }
 
     // ==================== Info Command ====================
@@ -664,7 +674,7 @@ public class WorldCommand extends BaseCommandExecutor {
                           @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
         World world = Bukkit.getWorld(worldName);
         if (world == null) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
             return;
         }
         showInfo(player, world);
@@ -677,61 +687,63 @@ public class WorldCommand extends BaseCommandExecutor {
     private void showInfo(Player player, World world) {
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
 
-        player.sendMessage(i18n("world.info.header"));
-        player.sendMessage(i18n("world.info.name").replace("{VALUE}", world.getName()));
-        player.sendMessage(i18n("world.info.displayname").replace("{VALUE}", 
-            settings.getDisplayName() != null ? settings.getDisplayName() : world.getName()));
-        player.sendMessage(i18n("world.info.environment").replace("{VALUE}", world.getEnvironment().name()));
-        player.sendMessage(i18n("world.info.seed").replace("{VALUE}", String.valueOf(world.getSeed())));
-        player.sendMessage(i18n("world.info.players").replace("{VALUE}", String.valueOf(world.getPlayers().size())));
-        player.sendMessage(i18n("world.info.difficulty").replace("{VALUE}", String.valueOf(world.getDifficulty())));
-        player.sendMessage(i18n("world.info.pvp").replace("{VALUE}", 
-            settings.isPvpEnabled() ? i18n("common.enabled") : i18n("common.disabled")));
-        player.sendMessage(i18n("world.info.monsters").replace("{VALUE}", 
-            settings.isMonstersEnabled() ? i18n("common.enabled") : i18n("common.disabled")));
-        player.sendMessage(i18n("world.info.animals").replace("{VALUE}", enabled(settings.isAnimalsEnabled())));
-        player.sendMessage(i18n("world.info.weather").replace("{VALUE}", enabled(settings.isWeatherEnabled())));
-        player.sendMessage(i18n("world.info.protect_break").replace("{VALUE}", enabled(settings.isProtectBreak())));
-        player.sendMessage(i18n("world.info.protect_place").replace("{VALUE}", enabled(settings.isProtectPlace())));
-        player.sendMessage(i18n("world.info.protect_interact").replace("{VALUE}", enabled(settings.isProtectInteract())));
-        player.sendMessage(i18n("world.info.protect_explosion").replace("{VALUE}", enabled(settings.isProtectExplosion())));
-        player.sendMessage(i18n("world.info.hidden").replace("{VALUE}", yes(settings.isHidden())));
-        player.sendMessage(i18n("world.info.locked").replace("{VALUE}", yes(settings.isLocked())));
-        player.sendMessage(i18n("world.info.blocked").replace("{VALUE}", yes(settings.isBlocked())));
-        player.sendMessage(i18n("world.info.auto_unload").replace("{VALUE}", yes(settings.isAutoUnload())));
+        messages.send(player, messages.key("worlds.world.info.header"));
+        messages.send(player, messages.key("worlds.world.info.name"), Arg.string("value", world.getName()));
+        messages.send(player, messages.key("worlds.world.info.displayname"),
+            Arg.string("value", settings.getDisplayName() != null ? settings.getDisplayName() : world.getName()));
+        messages.send(player, messages.key("worlds.world.info.environment"), Arg.string("value", world.getEnvironment().name()));
+        messages.send(player, messages.key("worlds.world.info.seed"), Arg.string("value", String.valueOf(world.getSeed())));
+        messages.send(player, messages.key("worlds.world.info.players"),
+            Arg.string("value", String.valueOf(world.getPlayers().size())));
+        messages.send(player, messages.key("worlds.world.info.difficulty"),
+            Arg.string("value", String.valueOf(world.getDifficulty())));
+        messages.send(player, messages.key("worlds.world.info.pvp"),
+            Arg.text("value", settings.isPvpEnabled() ? Text.of(messages.key("worlds.common.enabled")) : Text.of(messages.key("worlds.common.disabled"))));
+        messages.send(player, messages.key("worlds.world.info.monsters"),
+            Arg.text("value", settings.isMonstersEnabled() ? Text.of(messages.key("worlds.common.enabled")) : Text.of(messages.key("worlds.common.disabled"))));
+        messages.send(player, messages.key("worlds.world.info.animals"), Arg.text("value", enabled(settings.isAnimalsEnabled())));
+        messages.send(player, messages.key("worlds.world.info.weather"), Arg.text("value", enabled(settings.isWeatherEnabled())));
+        messages.send(player, messages.key("worlds.world.info.protect_break"), Arg.text("value", enabled(settings.isProtectBreak())));
+        messages.send(player, messages.key("worlds.world.info.protect_place"), Arg.text("value", enabled(settings.isProtectPlace())));
+        messages.send(player, messages.key("worlds.world.info.protect_interact"),
+            Arg.text("value", enabled(settings.isProtectInteract())));
+        messages.send(player, messages.key("worlds.world.info.protect_explosion"),
+            Arg.text("value", enabled(settings.isProtectExplosion())));
+        messages.send(player, messages.key("worlds.world.info.hidden"), Arg.text("value", yes(settings.isHidden())));
+        messages.send(player, messages.key("worlds.world.info.locked"), Arg.text("value", yes(settings.isLocked())));
+        messages.send(player, messages.key("worlds.world.info.blocked"), Arg.text("value", yes(settings.isBlocked())));
+        messages.send(player, messages.key("worlds.world.info.auto_unload"), Arg.text("value", yes(settings.isAutoUnload())));
     }
 
-    private String enabled(boolean value) {
-        return value ? i18n("common.enabled") : i18n("common.disabled");
+    private Text enabled(boolean value) {
+        return value ? Text.of(messages.key("worlds.common.enabled")) : Text.of(messages.key("worlds.common.disabled"));
     }
 
-    private String yes(boolean value) {
-        return value ? i18n("common.yes") : i18n("common.no");
+    private Text yes(boolean value) {
+        return value ? Text.of(messages.key("worlds.common.yes")) : Text.of(messages.key("worlds.common.no"));
     }
     
-    @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
-    @CmdMapping(format = "help")
-    public void help(@CmdSender Player player) {
-        player.sendMessage(i18n("help.header"));
-        player.sendMessage(i18n("help.list"));
-        player.sendMessage(i18n("help.tp"));
-        player.sendMessage(i18n("help.info"));
-        player.sendMessage(i18n("help.wizard"));
+    public void help(Player player) {
+        messages.send(player, messages.key("worlds.help.header"));
+        messages.send(player, messages.key("worlds.help.list"));
+        messages.send(player, messages.key("worlds.help.tp"));
+        messages.send(player, messages.key("worlds.help.info"));
+        messages.send(player, messages.key("worlds.help.wizard"));
         
         if (player.hasPermission("ultiworlds.admin")) {
-            player.sendMessage(i18n("help.admin_header"));
-            player.sendMessage(i18n("help.create"));
-            player.sendMessage(i18n("help.load"));
-            player.sendMessage(i18n("help.unload"));
-            player.sendMessage(i18n("help.delete"));
-            player.sendMessage(i18n("help.setspawn"));
-            player.sendMessage(i18n("help.set"));
-            player.sendMessage(i18n("help.protect"));
-            player.sendMessage(i18n("help.block"));
-            player.sendMessage(i18n("command.help.unprotect"));
-            player.sendMessage(i18n("command.help.unblock"));
-            player.sendMessage(i18n("command.help.difficulty"));
-            player.sendMessage(i18n("command.help.postcmd"));
+            messages.send(player, messages.key("worlds.help.admin_header"));
+            messages.send(player, messages.key("worlds.help.create"));
+            messages.send(player, messages.key("worlds.help.load"));
+            messages.send(player, messages.key("worlds.help.unload"));
+            messages.send(player, messages.key("worlds.help.delete"));
+            messages.send(player, messages.key("worlds.help.setspawn"));
+            messages.send(player, messages.key("worlds.help.set"));
+            messages.send(player, messages.key("worlds.help.protect"));
+            messages.send(player, messages.key("worlds.help.block"));
+            messages.send(player, messages.key("worlds.command.help.unprotect"));
+            messages.send(player, messages.key("worlds.command.help.unblock"));
+            messages.send(player, messages.key("worlds.command.help.difficulty"));
+            messages.send(player, messages.key("worlds.command.help.postcmd"));
         }
     }
     
@@ -741,17 +753,13 @@ public class WorldCommand extends BaseCommandExecutor {
             help((Player) sender);
             return;
         }
-        // A non-player reaches this through "/world help" (the framework answers that literal
-        // argument before matching a mapping, gated only by the class-level target, which admits
-        // non-players for /world delete). The console is shown the one subcommand it can run; any
-        // other non-player can run none of them.
         if (!(sender instanceof ConsoleCommandSender)) {
-            sender.sendMessage(i18n("world.delete.sender_not_allowed"));
+            messages.send(sender, messages.key("worlds.world.delete.sender_not_allowed"));
             return;
         }
-        sender.sendMessage(i18n("help.header"));
-        sender.sendMessage(i18n("help.delete_console")
-            .replace("{SECONDS}", String.valueOf(DeleteConfirmationWindow.WINDOW_SECONDS)));
+        messages.send(sender, messages.key("worlds.help.header"));
+        messages.send(sender, messages.key("worlds.help.delete_console"),
+            Arg.string("seconds", String.valueOf(DeleteConfirmationWindow.WINDOW_SECONDS)));
     }
     
     // ==================== Suggestion Methods ====================
@@ -766,6 +774,14 @@ public class WorldCommand extends BaseCommandExecutor {
             .collect(Collectors.toList());
     }
     
+    public List<String> suggestSavedWorlds(CommandSender sender, String input) {
+        String prefix = input.toLowerCase(Locale.ROOT);
+        return Stream.concat(Bukkit.getWorlds().stream().map(World::getName), worldService.recordedWorldNames().stream())
+                .distinct()
+                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                .toList();
+    }
+
     /**
      * Suggest world types for tab completion.
      */
@@ -830,85 +846,22 @@ public class WorldCommand extends BaseCommandExecutor {
     private boolean requireWorld(Player player, String worldName) {
         if (!WorldService.isFilesystemSafeWorldName(worldName)
                 || Bukkit.getWorld(worldName) == null) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+            messages.send(player, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
             return false;
         }
         return true;
     }
 
-    /**
-     * Whether {@code worldName} is filesystem-safe and names a world that is loaded, or any
-     * ENTRY present in the world container -- a symbolic link included, whether or not the thing
-     * it points at still exists. Used by {@link #requireDeletableWorld}. Like
-     * {@link #requireLoadableWorld} and unlike {@link #requireWorld}, it accepts a world that is on
-     * disk but not currently loaded.
-     *
-     * <p>This and {@link #existsLoadedOrHasWorldDataOnDisk(String)} were once one method, and that
-     * is what the defect was: deleting and loading ask different questions of the same path, and
-     * one link-following call cannot answer both. {@link File#exists()} resolves a link, so for a
-     * link whose target is missing it answers about the target -- and an entry plainly present in
-     * the container was reported to the operator as a world that does not exist, then left in
-     * place after its settings row had already been removed. Deleting asks about the entry, so
-     * this one does not follow.
-     */
-    private static boolean existsLoadedOrHasAnEntryOnDisk(String worldName) {
-        return WorldService.isFilesystemSafeWorldName(worldName)
-                && (Bukkit.getWorld(worldName) != null
-                    || Files.exists(new File(Bukkit.getWorldContainer(), worldName).toPath(),
-                                    LinkOption.NOFOLLOW_LINKS));
-    }
-
-    /**
-     * Whether {@code worldName} is filesystem-safe and names a world that is loaded, or one whose
-     * world DATA is on disk. Used by {@link #requireLoadableWorld}, and deliberately follows a
-     * symbolic link: a link whose target is missing has nothing to load, so refusing it here gives
-     * the operator a clearer message than the service's generic load failure would.
-     */
-    private static boolean existsLoadedOrHasWorldDataOnDisk(String worldName) {
-        return WorldService.isFilesystemSafeWorldName(worldName)
-                && (Bukkit.getWorld(worldName) != null
-                    || new File(Bukkit.getWorldContainer(), worldName).exists());
-    }
-
-    /**
-     * Refuse a name that is not filesystem-safe, or that names neither a loaded world nor an
-     * on-disk world folder. Unlike {@link #requireWorld}, this does not require the world to be
-     * currently loaded: {@code WorldService.deleteWorld} deliberately supports removing an unloaded
-     * world's folder and settings, so requiring "loaded" here would reject the ordinary
-     * {@code /world unload} then {@code /world delete} workflow. See the note on
-     * {@link #requireWorld} about why the wizard's naming convention does not apply here either.
-     *
-     * @return true if the caller should continue, false if a refusal was already sent
-     */
-    private boolean requireDeletableWorld(CommandSender sender, String worldName) {
-        if (!existsLoadedOrHasAnEntryOnDisk(worldName)) {
-            sender.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
+    private boolean requireKnownWorldStorage(CommandSender sender, String worldName) {
+        if (!WorldService.isFilesystemSafeWorldName(worldName)) {
+            messages.send(sender, messages.key("worlds.world.not_found"), Arg.string("world", worldName));
+            return false;
+        }
+        if (Bukkit.getWorld(worldName) == null && !worldService.hasRecordedWorld(worldName)) {
+            messages.send(sender, messages.key("worlds.world.storage_unverified"), Arg.string("world", worldName));
             return false;
         }
         return true;
     }
 
-    /**
-     * Refuse a name that is not filesystem-safe, or that names neither a loaded world nor an
-     * on-disk world folder. {@code load} is meant to bring an unloaded-but-on-disk world back
-     * online, so -- like {@link #requireDeletableWorld} and unlike {@link #requireWorld} -- this
-     * does not require the world to already be loaded. Without this check, {@code WorldService}'s
-     * generic load failure message was indistinguishable from "this name does not exist at all".
-     *
-     * @return true if the caller should continue, false if a refusal was already sent
-     */
-    private boolean requireLoadableWorld(Player player, String worldName) {
-        if (!existsLoadedOrHasWorldDataOnDisk(worldName)) {
-            player.sendMessage(i18n("world.not_found").replace("{WORLD}", worldName));
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * Get i18n message from plugin.
-     */
-    private String i18n(String key) {
-        return plugin.i18n(key);
-    }
 }

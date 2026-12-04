@@ -1,17 +1,14 @@
 package com.ultikits.plugins.worlds;
 
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 
 import org.junit.jupiter.api.*;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 /**
  * Tests for UltiWorlds main plugin class.
@@ -29,16 +26,18 @@ class UltiWorldsTest {
         @Test
         @DisplayName("registerSelf should return true")
         void registerSelf() throws Exception {
-            UltiWorlds plugin = mock(UltiWorlds.class);
-            PluginLogger logger = mock(PluginLogger.class);
-            when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.i18n(anyString())).thenReturn("worlds_enabled");
-            when(plugin.registerSelf()).thenCallRealMethod();
-
-            boolean result = plugin.registerSelf();
-
-            assertThat(result).isTrue();
-            verify(logger).info("worlds_enabled");
+            UltiWorldsTestHelper.setUp();
+            try {
+                var plugin = org.mockito.Mockito.mock(UltiWorlds.class);
+                var logger = UltiWorldsTestHelper.getMockLogger();
+                org.mockito.Mockito.when(plugin.getLogger()).thenReturn(logger);
+                org.mockito.Mockito.when(plugin.registerSelf()).thenCallRealMethod();
+                UltiWorldsTestHelper.setField(plugin, "messages", UltiWorldsTestHelper.messages());
+                assertThat(plugin.registerSelf()).isTrue();
+                org.mockito.Mockito.verify(logger).info("UltiWorlds has been enabled!");
+            } finally {
+                UltiWorldsTestHelper.tearDown();
+            }
         }
     }
 
@@ -52,7 +51,7 @@ class UltiWorldsTest {
             // Control: the reflection really reads this class's own methods, so an empty result
             // below cannot pass vacuously.
             assertThat(Arrays.stream(UltiWorlds.class.getDeclaredMethods()).map(Method::getName))
-                .contains("registerSelf", "supported");
+                .contains("registerSelf", "onReload");
             for (Method method : UltiWorlds.class.getDeclaredMethods()) {
                 assertThat(method.getName())
                     .as("UltiWorlds must not declare %s", method)
@@ -93,14 +92,10 @@ class UltiWorldsTest {
     class PluginMetadata {
 
         @Test
-        @DisplayName("supported should return zh and en")
-        void supported() throws Exception {
-            UltiWorlds plugin = mock(UltiWorlds.class);
-            when(plugin.supported()).thenCallRealMethod();
-
-            List<String> langs = plugin.supported();
-
-            assertThat(langs).containsExactly("zh", "en");
+        @DisplayName("packages English and Chinese catalogues")
+        void catalogues() {
+            assertThat(UltiWorlds.class.getResource("/messages/en.yml")).isNotNull();
+            assertThat(UltiWorlds.class.getResource("/messages/zh.yml")).isNotNull();
         }
     }
 

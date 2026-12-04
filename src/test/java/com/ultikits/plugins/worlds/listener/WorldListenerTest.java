@@ -54,6 +54,7 @@ class WorldListenerTest {
         UltiWorldsTestHelper.setField(listener, "worldService", mockWorldService);
         UltiWorldsTestHelper.setField(listener, "inventoryService", mockInventoryService);
         UltiWorldsTestHelper.setField(listener, "plugin", mockPlugin);
+        UltiWorldsTestHelper.setField(listener, "messages", UltiWorldsTestHelper.messages());
     }
 
     @AfterEach
@@ -86,7 +87,7 @@ class WorldListenerTest {
             listener.onBlockBreak(event);
 
             assertThat(event.isCancelled()).isTrue();
-            verify(player).sendMessage(anyString());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
@@ -158,7 +159,7 @@ class WorldListenerTest {
             listener.onBlockPlace(event);
 
             verify(event).setCancelled(true);
-            verify(player).sendMessage(anyString());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
@@ -185,7 +186,7 @@ class WorldListenerTest {
             listener.onPlayerInteract(event);
 
             verify(event).setCancelled(true);
-            verify(player).sendMessage(anyString());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
@@ -239,7 +240,7 @@ class WorldListenerTest {
 
             verify(event).setCancelled(true);
             // The attacker is told on the attack attempt, once (UltiKits/UltiWorlds#23)
-            verify(attacker, never()).sendMessage(anyString());
+            verify(attacker, never()).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
@@ -296,7 +297,7 @@ class WorldListenerTest {
             listener.onPlayerTeleport(event);
 
             assertThat(event.isCancelled()).isTrue();
-            verify(player).sendMessage(anyString());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
@@ -483,7 +484,7 @@ class WorldListenerTest {
             listener.onPlayerTeleport(event);
 
             assertThat(event.isCancelled()).isTrue();
-            verify(player).sendMessage(anyString());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
@@ -512,7 +513,7 @@ class WorldListenerTest {
             listener.onPlayerTeleport(event);
 
             assertThat(event.isCancelled()).isTrue();
-            verify(player).sendMessage(anyString());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
@@ -1194,7 +1195,8 @@ class WorldListenerTest {
         void attackerIsTold() throws Exception {
             Player victim = UltiWorldsTestHelper.createMockPlayer("Victim", UUID.randomUUID());
             fire(attempt(false, victim, true));
-            verify(attacker).sendMessage("protection.pvp_disabled");
+            verify(attacker).sendMessage(UltiWorldsTestHelper.messages().render(
+                    UltiWorldsTestHelper.messages().key("worlds.protection.pvp_disabled"), attacker));
         }
 
         @Test
@@ -1202,17 +1204,17 @@ class WorldListenerTest {
         void pvpOnSaysNothing() throws Exception {
             Player victim = UltiWorldsTestHelper.createMockPlayer("Victim", UUID.randomUUID());
             fire(attempt(true, victim, true));
-            verify(attacker, never()).sendMessage(anyString());
+            verify(attacker, never()).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
 
         @Test
         @DisplayName("PvP off: hitting a mob, or a swing that will not attack, says nothing")
         void notAPlayerAttack() throws Exception {
             fire(attempt(false, mock(org.bukkit.entity.Zombie.class), true));
-            verify(attacker, never()).sendMessage(anyString());
+            verify(attacker, never()).sendMessage(any(net.kyori.adventure.text.Component.class));
             Player victim = UltiWorldsTestHelper.createMockPlayer("Victim", UUID.randomUUID());
             fire(attempt(false, victim, false));
-            verify(attacker, never()).sendMessage(anyString());
+            verify(attacker, never()).sendMessage(any(net.kyori.adventure.text.Component.class));
         }
     }
 
@@ -1259,7 +1261,8 @@ class WorldListenerTest {
             org.bukkit.Bukkit.getPluginManager().callEvent(
                     new io.papermc.paper.event.player.PrePlayerAttackEntityEvent(attacker, victim, true));
 
-            verify(attacker).sendMessage("protection.pvp_disabled");
+            verify(attacker).sendMessage(UltiWorldsTestHelper.messages().render(
+                    UltiWorldsTestHelper.messages().key("worlds.protection.pvp_disabled"), attacker));
         }
 
         @Test

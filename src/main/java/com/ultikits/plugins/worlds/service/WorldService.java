@@ -1,9 +1,14 @@
 package com.ultikits.plugins.worlds.service;
 
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Text;
+import com.ultikits.plugins.worlds.util.WorldText;
+import com.ultikits.plugins.worlds.util.LegacyConfigText;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.conversation.WorldCreateConversation;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
-import com.ultikits.plugins.worlds.util.Placeholders;
+import com.ultikits.plugins.worlds.service.WorldLocations.Rejection;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.PostConstruct;
@@ -17,9 +22,10 @@ import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.Difficulty;
 
-import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,7 +39,17 @@ import java.util.function.Consumer;
  */
 @Service
 public class WorldService {
+    private static final String DIMENSION_MISSING = "dimension_missing";
+
+    public enum CreateResult { CREATED, OPENED_EXISTING, FAILED }
+
+    public record WorldCreationResult(World world, boolean openedExisting) { }
+
+    public enum LoadAvailability { AVAILABLE, MISSING, UNVERIFIED }
     
+    @Autowired
+    private Messages messages;
+
     @Autowired
     private UltiToolsPlugin plugin;
 
@@ -66,9 +82,6 @@ public class WorldService {
     // (UltiKits/UltiWorlds#19); every deletion below voids earlier confirmations before it starts.
     private DeleteConfirmationWindow deleteConfirmationWindow = new DeleteConfirmationWindow();
 
-    // Closes every line this service prints about a world's environment. It points at the
-    // procedure instead of inlining one, and it does not vary by branch, so it cannot be true of
-    // one folder shape and false of another -- see reportNoDecision for why that matters.
     /**
      * Initialize the service with @PostConstruct.
      */
@@ -80,8 +93,8 @@ public class WorldService {
         // silently (maintainer decision 2026-09-27: refuse and name).
         for (String worldName : config.getLoadWorldsOnStart()) {
             if (!loadWorld(worldName)) {
-                plugin.getLogger().warn(Placeholders.fill(plugin.i18n("log.load_on_start_failed"),
-                    "{WORLD}", String.valueOf(worldName)));
+                plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.load_on_start_failed"),
+                    Arg.string("world", String.valueOf(worldName))));
             }
         }
         warnAboutUnknownDefaultWorld();
@@ -114,9 +127,9 @@ public class WorldService {
             }
             for (World world : loaded) {
                 if (rowName.equalsIgnoreCase(world.getName())) {
-                    plugin.getLogger().warn(Placeholders.fill(plugin.i18n("log.settings_row_case_mismatch"),
-                        "{ROW}", rowName,
-                        "{WORLD}", world.getName()));
+                    plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.settings_row_case_mismatch"),
+                        Arg.string("row", rowName),
+                        Arg.string("world", world.getName())));
                     break;
                 }
             }
@@ -133,9 +146,9 @@ public class WorldService {
         if (configured == null || Bukkit.getWorld(configured) != null || Bukkit.getWorlds().isEmpty()) {
             return;
         }
-        plugin.getLogger().warn(Placeholders.fill(plugin.i18n("log.default_world_unknown"),
-            "{VALUE}", configured,
-            "{FALLBACK}", Bukkit.getWorlds().get(0).getName()));
+        plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.default_world_unknown"),
+            Arg.string("value", configured),
+            Arg.string("fallback", Bukkit.getWorlds().get(0).getName())));
     }
 
     /**
@@ -185,7 +198,7 @@ public class WorldService {
                 } else if (now - emptyStart > unloadAfter * 1000L) {
                     // World has been empty long enough, unload it
                     plugin.getLogger().info(
-                        plugin.i18n("log.auto_unload").replace("{WORLD}", worldName)
+                        WorldText.plain(messages, messages.key("worlds.log.auto_unload"), Arg.string("world", worldName))
                     );
                     unloadWorld(worldName, true);
                     emptyWorldTimers.remove(worldName);
@@ -222,9 +235,9 @@ public class WorldService {
                 try {
                     world.setDifficulty(Difficulty.valueOf(settings.getDifficulty()));
                 } catch (IllegalArgumentException e) {
-                    plugin.getLogger().warn(Placeholders.fill(plugin.i18n("log.invalid_difficulty"),
-                        "{WORLD}", worldName,
-                        "{VALUE}", String.valueOf(settings.getDifficulty())));
+                    plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.invalid_difficulty"),
+                        Arg.string("world", worldName),
+                        Arg.string("value", String.valueOf(settings.getDifficulty()))));
                 }
             }
         }
@@ -309,7 +322,7 @@ public class WorldService {
             WorldSettings row = readStoredRow(worldName);
             if (row == null) {
                 change.accept(held);
-                plugin.getLogger().error(plugin.i18n("log.settings_update_failed"));
+                plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.settings_update_failed")));
                 return held;
             }
             WhereCondition[] asRead = valuesAsRead(row);
@@ -325,13 +338,13 @@ public class WorldService {
                 if (!(e.getCause() instanceof IllegalAccessException)) {
                     throw e;
                 }
-                plugin.getLogger().error(plugin.i18n("log.settings_update_failed"), e.getCause());
+                plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.settings_update_failed")), e.getCause());
                 settingsCache.put(worldName, row);
                 return row;
             }
             attempted = row;
         }
-        plugin.getLogger().error(plugin.i18n("log.settings_update_failed"));
+        plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.settings_update_failed")));
         settingsCache.put(worldName, attempted);
         return attempted;
     }
@@ -450,8 +463,7 @@ public class WorldService {
     public boolean teleportToWorld(Player player, String typedName) {
         World world = Bukkit.getWorld(typedName);
         if (world == null) {
-            player.sendMessage(plugin.i18n("error.world_not_found")
-                .replace("%world%", typedName));
+            messages.send(player, messages.key("worlds.error.world_not_found"), Arg.string("world", typedName));
             return false;
         }
 
@@ -470,8 +482,7 @@ public class WorldService {
         setTpCooldown(player.getUniqueId());
 
         String displayName = settings.getDisplayName() != null ? settings.getDisplayName() : worldName;
-        player.sendMessage(plugin.i18n("success.teleported")
-            .replace("%world%", displayName));
+        messages.send(player, messages.key("worlds.success.teleported"), Arg.string("world", displayName));
 
         sendDescription(player, displayName, settings);
         executePostTeleportCommands(player.getName(), worldName, settings);
@@ -481,23 +492,22 @@ public class WorldService {
 
     private boolean checkTeleportPermissions(Player player, String worldName, WorldSettings settings) {
         if (settings.isBlocked() && !player.hasPermission("ultiworlds.bypass.blocked")) {
-            player.sendMessage(plugin.i18n("error.world_blocked"));
+            messages.send(player, messages.key("worlds.error.world_blocked"));
             return false;
         }
         if (settings.isLocked() && !player.hasPermission("ultiworlds.bypass.locked")) {
-            player.sendMessage(plugin.i18n("error.world_locked"));
+            messages.send(player, messages.key("worlds.error.world_locked"));
             return false;
         }
         if (config.isPermissionPerWorld()
                 && !player.hasPermission("ultiworlds.world." + worldName)
                 && !player.hasPermission("ultiworlds.world.*")) {
-            player.sendMessage(plugin.i18n("error.no_permission"));
+            messages.send(player, messages.key("worlds.error.no_permission"));
             return false;
         }
         if (!canTeleport(player.getUniqueId())) {
             int remaining = getRemainingCooldown(player.getUniqueId());
-            player.sendMessage(plugin.i18n("error.cooldown")
-                .replace("%time%", String.valueOf(remaining)));
+            messages.send(player, messages.key("worlds.error.cooldown"), Arg.string("time", String.valueOf(remaining)));
             return false;
         }
         return true;
@@ -517,10 +527,8 @@ public class WorldService {
             return;
         }
         for (String line : WorldSettings.descriptionLines(settings.getDescription())) {
-            String parsed = org.bukkit.ChatColor.translateAlternateColorCodes('&',
-                line.replace("{player}", player.getName())
-                    .replace("{world}", displayName));
-            player.sendMessage(parsed);
+            player.sendMessage(LegacyConfigText.text(line.replace("{player}", player.getName())
+                    .replace("{world}", displayName)));
         }
     }
 
@@ -540,10 +548,10 @@ public class WorldService {
     }
     
     /**
-     * Create a new world with all options.
+     * Create a new world with all options or reopen a verified save.
      */
-    public World createWorld(String name, World.Environment environment, WorldType type,
-                             Boolean generateStructures, String seed) {
+    public WorldCreationResult createWorld(String name, World.Environment environment, WorldType type,
+                                           Boolean generateStructures, String seed) {
         if (!WorldCreateConversation.WORLD_NAME_PATTERN.matcher(name).matches()) {
             return null;
         }
@@ -553,6 +561,10 @@ public class WorldService {
         }
         
         WorldCreator creator = new WorldCreator(name);
+        CreateResult mode = creationMode(creator, environment);
+        if (mode == CreateResult.FAILED) {
+            return null;
+        }
         creator.environment(environment);
         creator.type(type);
         
@@ -571,24 +583,30 @@ public class WorldService {
         
         World world = creator.createWorld();
         if (world != null) {
-            getOrCreateSettings(name);
+            rememberWorld(world);
+            getOrCreateSettings(world.getName());
+            return new WorldCreationResult(world, mode == CreateResult.OPENED_EXISTING);
         }
-        return world;
+        return null;
     }
     
     /**
      * Create a new world.
      */
-    public boolean createWorld(String name, World.Environment environment, WorldType type, String generator) {
+    public CreateResult createWorld(String name, World.Environment environment, WorldType type, String generator) {
         if (!WorldCreateConversation.WORLD_NAME_PATTERN.matcher(name).matches()) {
-            return false;
+            return CreateResult.FAILED;
         }
 
         if (Bukkit.getWorld(name) != null) {
-            return false;
+            return CreateResult.FAILED;
         }
         
         WorldCreator creator = new WorldCreator(name);
+        CreateResult result = creationMode(creator, environment);
+        if (result == CreateResult.FAILED) {
+            return result;
+        }
         creator.environment(environment);
         creator.type(type);
         
@@ -598,206 +616,267 @@ public class WorldService {
         
         World world = creator.createWorld();
         if (world != null) {
-            getOrCreateSettings(name);
-            return true;
+            rememberWorld(world);
+            getOrCreateSettings(world.getName());
+            return result;
         }
-        return false;
+        return CreateResult.FAILED;
+    }
+
+    private CreateResult creationMode(WorldCreator creator, World.Environment environment) {
+        try {
+            Path level = levelDirectory();
+            Path dimension = WorldLocations.dimensionDirectory(level, creator.key());
+            if (dimension == null || Bukkit.getWorld(creator.key()) != null
+                    || WorldLocations.hasLegacyEntry(level.getParent(), creator.name(), null)) {
+                return CreateResult.FAILED;
+            }
+            WorldLocations locations = worldLocations();
+            WorldLocations.Identity recorded = locations == null ? null : locations.lookup(creator.name());
+            if (recorded != null) {
+                Rejection problem = dimensionProblem(recorded, level);
+                if (problem == null) {
+                    return creator.key().equals(recorded.key()) && recorded.environment() == environment
+                            ? CreateResult.OPENED_EXISTING : CreateResult.FAILED;
+                }
+                if (!DIMENSION_MISSING.equals(problem.reason)) {
+                    throw problem;
+                }
+            }
+            return Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS) && WorldLocations.hasRealExistingParent(dimension)
+                    ? CreateResult.CREATED : CreateResult.FAILED;
+        } catch (IOException failure) {
+            logLocationFailure(creator.name(), failure);
+            return CreateResult.FAILED;
+        }
     }
 
     /**
-     * Load an existing world, restoring the environment it was last known to have.
-     *
-     * <p>A bare {@link WorldCreator} defaults to {@link World.Environment#NORMAL}, so rebuilding an
-     * unloaded world without saying which environment it belongs to silently turns a nether or an
-     * end world into an overworld, over the same stored region files. The environment is read from
-     * the world's own folder by {@link #inferEnvironmentFromWorldFolder(String, File)}, every time
-     * this method is called: a world folder is mutable between two commands, so an answer derived
-     * from it is only true of the moment it was derived.
+     * Load a verified dimension or ask Paper to import a verified legacy save.
      */
     public boolean loadWorld(String name) {
         if (!isFilesystemSafeWorldName(name)) {
             return false;
         }
-
         World loaded = Bukkit.getWorld(name);
         if (loaded != null) {
-            return true; // Already loaded
+            rememberWorld(loaded);
+            return true;
         }
-
-        File worldFolder = new File(Bukkit.getWorldContainer(), name);
-        if (!worldFolder.exists()) {
+        try {
+            WorldLocations locations = worldLocations();
+            if (locations == null) {
+                return false;
+            }
+            WorldLocations.Identity identity = locations.lookup(name);
+            World world;
+            if (identity == null) {
+                Path level = levelDirectory();
+                WorldLocations.Identity legacy = legacyIdentityForLoad(level, name);
+                if (legacy == null) {
+                    return false;
+                }
+                try {
+                    world = loadVerifiedWorld(legacy, WorldLocations.dimensionDirectory(level, legacy.key()));
+                } catch (RuntimeException failure) {
+                    throw new Rejection("paper_import_failed", failure);
+                }
+                if (world != null) {
+                    try {
+                        locations.remember(world);
+                    } catch (IOException failure) {
+                        unloadUnverifiedWorld(world);
+                        logLocationFailure(legacy.name(), failure);
+                        return false;
+                    }
+                }
+            } else {
+                world = loadRecordedWorld(requireAvailableDimension(identity));
+                if (world != null) {
+                    rememberWorld(world);
+                }
+            }
+            if (world == null) {
+                return false;
+            }
+            getOrCreateSettings(world.getName());
+            return true;
+        } catch (IOException failure) {
+            logStorageFailure("load_failed", name, failure);
             return false;
         }
+    }
 
-        WorldCreator creator = new WorldCreator(name);
-        World.Environment environment = inferEnvironmentFromWorldFolder(name, worldFolder);
-        if (environment != null) {
-            creator.environment(environment);
+    public LoadAvailability loadAvailability(String name) {
+        if (!isFilesystemSafeWorldName(name)) {
+            return LoadAvailability.UNVERIFIED;
         }
-        World world = creator.createWorld();
+        WorldLocations locations = worldLocations();
+        if (locations == null) {
+            return LoadAvailability.UNVERIFIED;
+        }
+        try {
+            WorldLocations.Identity identity = locations.lookup(name);
+            if (identity == null) {
+                return legacyIdentityForLoad(levelDirectory(), name) != null ? LoadAvailability.AVAILABLE : LoadAvailability.UNVERIFIED;
+            }
+            requireAvailableDimension(identity);
+            return LoadAvailability.AVAILABLE;
+        } catch (IOException failure) {
+            logStorageFailure("load_failed", name, failure);
+            return failure instanceof Rejection rejection && DIMENSION_MISSING.equals(rejection.reason)
+                    ? LoadAvailability.MISSING : LoadAvailability.UNVERIFIED;
+        }
+    }
 
-        if (world != null) {
-            getOrCreateSettings(name);
-            return true;
+    private WorldLocations.Identity legacyIdentityForLoad(Path level, String name) throws IOException {
+        WorldLocations.Identity identity = WorldLocations.legacyIdentity(level, name);
+        if (identity == null) {
+            plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.storage.no_record_or_legacy"),
+                    Arg.string("world", name)));
+        }
+        return identity;
+    }
+
+    public boolean hasRecordedWorld(String name) {
+        try {
+            if (recordedWorld(name) != null) {
+                return true;
+            }
+            refuseDeletion(name, "no_record");
+        } catch (IOException failure) {
+            logDeletionFailure(name, failure);
         }
         return false;
     }
 
-
-    /**
-     * Reads a world's environment off the dimension sub-folder the server writes inside its world
-     * folder -- {@code DIM-1} for {@link World.Environment#NETHER}, {@code DIM1} for
-     * {@link World.Environment#THE_END} -- and refuses to answer whenever that evidence is
-     * ambiguous or untrustworthy, returning {@code null} instead.
-     *
-     * <p><b>Why it refuses rather than picking the likelier answer.</b> This runs unattended, at
-     * every server start, for every world in {@code load_worlds_on_start} (see {@link #init()}). A
-     * wrong answer here does not throw and does not corrupt anything -- it silently points the
-     * server at a different set of region files, so everything players built in the other set stops
-     * existing from their point of view. The population that installs this fix is, by definition,
-     * servers that hit {@code UltiKits/UltiWorlds#22}: their nether world was reloaded as an
-     * overworld, and overworld terrain was then generated into the world folder's <em>top-level</em>
-     * {@code region} directory, beside the original nether data in {@code DIM-1}. A world folder
-     * can therefore carry a dimension directory and a top-level {@code region} directory at the
-     * same time, each holding a different world's terrain, and that shape is exactly what the
-     * defect produced. The folder alone cannot say which of those two worlds the operator wants
-     * back, so this method does not decide it.
-     *
-     * <p>The rules, in order:
-     * <ol>
-     *   <li>No {@code DIM-1} and no {@code DIM1}: no evidence, no inference, and no log. This is
-     *       every ordinary overworld on every boot, and the outcome is identical to the previous
-     *       behaviour, so a WARNING here would be noise that trains operators to ignore the ones
-     *       that matter.</li>
-     *   <li>A dimension entry that is a symbolic link: refuse. {@link #deleteFolder(File)} in this
-     *       same class deliberately does not follow links, and a link can point anywhere, including
-     *       outside the world -- so it is not evidence about this world.</li>
-     *   <li>Both {@code DIM-1} and {@code DIM1}: refuse. That is the layout of a single-player save
-     *       or a downloaded map, where all three dimensions share one folder, not of a server
-     *       world.</li>
-     *   <li>A dimension entry beside a top-level {@code region} directory: refuse, as above.</li>
-     *   <li>Otherwise: answer, and say so at WARNING.</li>
-     * </ol>
-     *
-     * <p>Only direct children are considered. A folder named like a dimension deeper inside the
-     * world's own data (a datapack dimension, for instance) does not change the world's own
-     * environment and must not be read as if it did.
-     *
-     * <p>Note the asymmetry rule 1 encodes: the absence of {@code region} is <em>not</em> taken as
-     * evidence of a dimension. A world that has been created but has never saved a chunk has no
-     * {@code region} directory either, so "no region, therefore nether" would be wrong.
-     *
-     * @return the inferred environment, or {@code null} when this method declines to infer one
-     */
-    private World.Environment inferEnvironmentFromWorldFolder(String name, File worldFolder) {
-        boolean nether = isDirectChildDirectory(worldFolder, "DIM-1");
-        boolean theEnd = isDirectChildDirectory(worldFolder, "DIM1");
-        if (!nether && !theEnd) {
-            // A link whose target is gone -- an unmounted volume, a moved directory -- reads as
-            // "not a directory", so without this the folder is indistinguishable from an ordinary
-            // overworld and the world is served as NORMAL in silence. That is the defect this
-            // method exists to prevent, happening on the one input it could not see.
-            String dangling = danglingDimensionLink(worldFolder);
-            if (dangling != null) {
-                reportNoDecision(name, plugin.i18n("log.environment.observation.dangling_link")
-                    .replace("{ENTRY}", dangling));
+    public List<String> recordedWorldNames() {
+        WorldLocations locations = worldLocations();
+        if (locations == null) {
+            return List.of();
+        }
+        try {
+            List<String> names = new ArrayList<>();
+            for (WorldLocations.Identity identity : locations.identities()) {
+                try {
+                    if (dimensionProblem(identity, levelDirectory()) == null) {
+                        names.add(identity.name());
+                    }
+                } catch (IOException failure) {
+                    logLocationFailure(identity.name(), failure);
+                }
             }
-            return null;
+            return names;
+        } catch (IOException failure) {
+            logLocationFailure("world locations", failure);
+            return List.of();
         }
-
-        if (isSymbolicLink(worldFolder, "DIM-1") || isSymbolicLink(worldFolder, "DIM1")) {
-            reportNoDecision(name, plugin.i18n("log.environment.observation.dimension_link"));
-            return null;
-        }
-        if (nether && theEnd) {
-            reportNoDecision(name, plugin.i18n("log.environment.observation.both_dimensions"));
-            return null;
-        }
-        String marker = nether ? "DIM-1" : "DIM1";
-        if (isDirectChildDirectory(worldFolder, "region")) {
-            reportNoDecision(name, plugin.i18n("log.environment.observation.dimension_and_region")
-                .replace("{ENTRY}", marker));
-            return null;
-        }
-
-        World.Environment inferred = nether ? World.Environment.NETHER : World.Environment.THE_END;
-        plugin.getLogger().warn(Placeholders.fill(plugin.i18n("log.environment.inferred"),
-            "{WORLD}", name,
-            "{ENVIRONMENT}", String.valueOf(inferred),
-            "{ENTRY}", marker));
-        return inferred;
     }
 
-    /**
-     * States at WARNING that no environment was applied to {@code name} and what was observed about
-     * its folder, and points at where the procedure is written down. Announced once per world per
-     * session -- a boot-time decision about which region files a world reads is not something an
-     * operator should have to discover from missing buildings. (Once per session rather than once
-     * per load: after this, {@code loadWorld} records what the server actually produced, so a
-     * second load in the same session takes the recorded branch, which is silent because it is no
-     * longer a guess.)
-     *
-     * <p><b>This reports an observation. It does not prescribe a remedy, and neither does the
-     * answering path.</b> That is a deliberate change of shape, made after a remedy sentence here
-     * was wrong twice in a row: first it told the operator to delete the other world's terrain, and
-     * then, once corrected for the folder shape it was written for, it was wrong for the other two
-     * branches -- on the symbolic-link branch there need not be an "other directory" at all, and
-     * moving one out cannot reach an answer while the link is still a link. One sentence cannot
-     * give a correct procedure for three structurally different situations, and each repair made it
-     * right for one branch and left it wrong for the others.
-     *
-     * <p>The deeper reason is that the instruction contradicted the guard that prints it:
-     * prescribing a remedy for a folder this method has just declared it cannot read is itself the
-     * guess the method exists to refuse. A statement of what was observed cannot be wrong for a
-     * different branch, because each branch states its own observation -- so the failure mode
-     * shrinks from "an instruction that is wrong about a situation" to "a sentence that is wrong
-     * about its own observation", which a test can pin, and each branch's observation is pinned by
-     * one.
-     *
-     * @param name the world
-     * @param observation what was found in the folder, stated as fact and owned by the caller,
-     *                    already in the server's language
-     */
-    private void reportNoDecision(String name, String observation) {
-        // Present tense throughout, and deliberately. This runs while the environment is being
-        // decided -- before the server has been asked to build anything -- so a past tense here
-        // states an outcome that has not happened and may not: `createWorld` can return null, and
-        // the operator would then hold one line saying the world was loaded and another saying the
-        // command failed. What is true at this moment is what this module supplies.
-        plugin.getLogger().warn(Placeholders.fill(plugin.i18n("log.environment.none"),
-            "{WORLD}", name,
-            "{OBSERVATION}", observation));
-    }
-
-
-
-    /** Whether {@code child} is a directory directly inside {@code parent}. */
-    private static boolean isDirectChildDirectory(File parent, String child) {
-        return new File(parent, child).isDirectory();
-    }
-
-    /**
-     * The name of a dimension entry that is a symbolic link but does not lead to a directory, or
-     * {@code null} if neither is. {@code DIM-1} is reported in preference to {@code DIM1} only so
-     * that the observation names one entry rather than a list; either is enough to stop the folder
-     * being read.
-     */
-    private static String danglingDimensionLink(File worldFolder) {
-        if (isSymbolicLink(worldFolder, "DIM-1")) {
-            return "DIM-1";
+    private WorldLocations.Identity recordedWorld(String name) throws IOException {
+        if (!isFilesystemSafeWorldName(name)) {
+            return null;
         }
-        if (isSymbolicLink(worldFolder, "DIM1")) {
-            return "DIM1";
+        WorldLocations locations = worldLocations();
+        WorldLocations.Identity identity = locations == null ? null : locations.lookup(name);
+        return identity == null ? null : requireAvailableDimension(identity);
+    }
+
+    private Rejection dimensionProblem(WorldLocations.Identity identity, Path level) throws IOException {
+        if (!isFilesystemSafeWorldName(identity.name())) {
+            return new Rejection("unsupported_record");
+        }
+        Path directory = WorldLocations.dimensionDirectory(level, identity.key());
+        if (directory != null && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)
+                && WorldLocations.hasRealExistingParent(directory)) {
+            return new Rejection(DIMENSION_MISSING, Arg.string("path", directory.toString()));
+        }
+        if (!WorldLocations.isRealDirectory(directory)) {
+            return new Rejection("dimension_unverified", Arg.string("path", String.valueOf(directory)));
+        }
+        if (identity.environment() == World.Environment.CUSTOM) {
+            return new Rejection("unsupported_record");
+        }
+        if (WorldLocations.hasLegacyEntry(level.getParent(), identity.name(), directory)) {
+            return new Rejection("layout_conflict");
+        }
+        if (!WorldLocations.matchesPaperUuid(directory, identity.uuid()) || identity.creator() == null) {
+            return new Rejection("dimension_identity_mismatch", Arg.string("key", identity.key().toString()));
         }
         return null;
     }
 
-    /** Whether {@code child} inside {@code parent} exists and is a symbolic link. */
-    private static boolean isSymbolicLink(File parent, String child) {
-        return Files.isSymbolicLink(new File(parent, child).toPath());
+    private WorldLocations.Identity requireAvailableDimension(WorldLocations.Identity identity) throws IOException {
+        Rejection problem = dimensionProblem(identity, levelDirectory());
+        if (problem != null) {
+            throw problem;
+        }
+        return identity;
     }
 
-    
+    private World loadRecordedWorld(WorldLocations.Identity identity) {
+        return loadVerifiedWorld(identity, null);
+    }
+
+    private World loadVerifiedWorld(WorldLocations.Identity identity, Path importedDirectory) {
+        if (identity == null || Bukkit.getWorld(identity.key()) != null || Bukkit.getWorld(identity.name()) != null) {
+            return null;
+        }
+        WorldCreator creator = identity.creator();
+        World world = creator == null ? null : creator.createWorld();
+        if (world != null && (!identity.matches(world) || (importedDirectory != null
+                && (!importedDirectory.equals(world.getWorldFolder().toPath().toAbsolutePath().normalize())
+                || !WorldLocations.isRealDirectory(importedDirectory))))) {
+            plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.storage.paper_world_mismatch"),
+                    Arg.string("world", identity.name())));
+            unloadUnverifiedWorld(world);
+            return null;
+        }
+        return world;
+    }
+
+    private void unloadUnverifiedWorld(World world) {
+        if (!Bukkit.unloadWorld(world, false)) {
+            plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.storage.paper_unload_refused"),
+                    Arg.string("world", world.getName())));
+        }
+    }
+
+    private WorldLocations worldLocations() {
+        String moduleDirectory = plugin.getResourceFolderPath();
+        return moduleDirectory == null ? null : new WorldLocations(Path.of(moduleDirectory, "world-locations.properties"));
+    }
+
+    private void rememberWorld(World world) {
+        WorldLocations locations = worldLocations();
+        if (locations != null) {
+            try {
+                locations.remember(world);
+            } catch (IOException failure) {
+                logLocationFailure(world.getName(), failure);
+            }
+        }
+    }
+
+    private void logLocationFailure(String worldName, IOException failure) {
+        logStorageFailure("record_failed", worldName, failure);
+    }
+
+    private void logStorageFailure(String operation, String worldName, IOException failure) {
+        Arg reason = failure instanceof Rejection rejection ? storageReason(rejection.reason, rejection.details)
+                : storageReason("io_failed");
+        plugin.getLogger().warn(failure, WorldText.plain(messages, messages.key("worlds.log.storage." + operation),
+                Arg.string("world", worldName), reason));
+    }
+
+    private Arg storageReason(String reason, Arg... details) {
+        return Arg.text("reason", Text.of(messages.key("worlds.log.storage.reason." + reason), details));
+    }
+
+    private static Path levelDirectory() {
+        return Bukkit.getServer().getLevelDirectory().toAbsolutePath().normalize();
+    }
+
     /**
      * Unload a world.
      *
@@ -808,6 +887,12 @@ public class WorldService {
             return false;
         }
 
+        rememberWorld(world);
+        return unloadWorld(world, save);
+    }
+
+    private boolean unloadWorld(World world, boolean save) {
+
         // Move players to default world first
         World defaultWorld = Bukkit.getWorld(config.getDefaultWorld());
         if (defaultWorld == null) {
@@ -816,93 +901,95 @@ public class WorldService {
         
         for (Player player : world.getPlayers()) {
             player.teleport(defaultWorld.getSpawnLocation());
-            player.sendMessage(plugin.i18n("success.world_unloading_tp"));
+            messages.send(player, messages.key("worlds.success.world_unloading_tp"));
         }
         
         return Bukkit.unloadWorld(world, save);
     }
     
     /**
-     * Delete a world (unload and delete files).
-     *
-     * <p>A world the operator marked as protected is refused here, in the service, rather than in
-     * any one caller: {@link com.ultikits.plugins.worlds.gui.WorldDeleteConfirmPage} calls this
-     * method directly, so a guard living only in {@code WorldCommand} would leave that path -- and
-     * every future one -- able to delete a protected world. See {@link #isDeleteProtected(String)}.
-     *
-     * @return true only if a loaded world was unloaded and, when an on-disk folder existed, that
-     *         folder was actually removed; false if the world is protected from deletion (in which
-     *         case nothing at all is removed, not even the settings row), if there was nothing to
-     *         delete, if unloading a loaded world failed (in which case nothing is removed from
-     *         disk), or if the folder still exists after the deletion attempt (in which case the
-     *         settings row is kept so the world can be retried or inspected).
+     * Save, unload and remove the world from this module's management, leaving its save in place.
      */
-    public boolean deleteWorld(String name) {
+    public Optional<Text> deleteWorld(String name) {
         if (!isFilesystemSafeWorldName(name)) {
-            return false;
+            return refuseDeletion(name, "invalid_name");
         }
-
         if (isDeleteProtected(name)) {
-            plugin.getLogger().warn(plugin.i18n("log.delete.refused_protected").replace("{WORLD}", name));
-            return false;
+            plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.delete.refused_protected"), Arg.string("world", name)));
+            return Optional.empty();
         }
-
-        // Before anything is removed: a confirmation given before this deletion must not delete
-        // whatever is created under this name next, and that must hold even if a later step of
-        // this deletion fails (UltiKits/UltiWorlds#19).
         deleteConfirmationWindow.invalidate(name);
 
         World world = Bukkit.getWorld(name);
-        boolean wasLoaded = world != null;
-        // The settings row and the world's folder both carry the server's own spelling of the name,
-        // which may differ in case from the text this was called with: Bukkit#getWorld ignores
-        // case, a settings row is keyed by World#getName(), and on a case-sensitive filesystem the
-        // typed text names no folder at all (UltiKits/UltiWorlds#46, #52). A world that is not
-        // loaded has only the text it was called with.
-        String ownName = wasLoaded ? world.getName() : name;
-        if (wasLoaded) {
-            if (!unloadWorld(name, false)) {
-                return false;
+        try {
+            if (world == null) {
+                world = loadRecordedWorld(recordedWorld(name));
             }
+            if (world == null) {
+                return refuseDeletion(name, "no_verified_world");
+            }
+            String canonicalName = world.getName();
+            Path directory = world.getWorldFolder().toPath().toAbsolutePath().normalize();
+            NamespacedKey key = world.getKey();
+            if (isDeleteProtected(canonicalName) || levelDirectory().equals(directory)
+                    || NamespacedKey.minecraft("overworld").equals(key) || NamespacedKey.minecraft("the_nether").equals(key)
+                    || NamespacedKey.minecraft("the_end").equals(key)) {
+                return refuseDeletion(canonicalName, "canonical_name_protected");
+            }
+            if (!unloadWorld(world, true)) {
+                return refuseDeletion(canonicalName, "unload_refused");
+            }
+            return finishRemovingWorld(canonicalName, directory);
+        } catch (IOException failure) {
+            logDeletionFailure(name, failure);
+            return Optional.empty();
         }
+    }
 
-        File worldFolder = new File(Bukkit.getWorldContainer(), ownName);
-        boolean isLink = Files.isSymbolicLink(worldFolder.toPath());
-        // Ask what ENTRY is here, not what is at the other end of it. File#exists follows a link,
-        // so for a link whose target is missing -- an unmounted volume, a moved directory -- it
-        // answers about the target and reports "nothing here", leaving the entry in place. That is
-        // the opposite of what deleting is for. Loading asks the other question and rightly keeps
-        // File#exists: a link with no target has nothing to load.
-        boolean folderExisted = Files.exists(worldFolder.toPath(), LinkOption.NOFOLLOW_LINKS);
-        if (folderExisted) {
-            if (isLink) {
-                // Worth saying out loud: the operator asked to delete a world, and what this
-                // command can reach is a link. The sentence describes the command's SCOPE rather
-                // than reporting an outcome, because it is printed before the attempt -- a past
-                // tense here is a claim about something that has not happened yet and may fail.
-                plugin.getLogger().warn(plugin.i18n("log.delete.symbolic_link").replace("{WORLD}", name));
-            }
-            boolean allEntriesDeleted = deleteFolder(worldFolder);
-            if (!allEntriesDeleted
-                    || Files.exists(worldFolder.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                // A link that could not be unlinked leaves a link, not files in a folder, and
-                // saying "some files remain on disk" of a world whose data was never in this place
-                // contradicts the line above it.
-                plugin.getLogger().warn((isLink
-                        ? plugin.i18n("log.delete.link_remove_failed")
-                        : plugin.i18n("log.delete.folder_remove_failed"))
-                    .replace("{WORLD}", name));
-                return false;
-            }
+    private Optional<Text> finishRemovingWorld(String name, Path directory) {
+        Arg world = Arg.string("world", name);
+        Arg path = Arg.string("path", directory.toString());
+        try {
+            removeFromStartupWorlds(name);
+        } catch (IOException failure) {
+            plugin.getLogger().warn(failure, WorldText.plain(messages, messages.key("worlds.log.delete.startup_cleanup_failed"), world, path));
+            return Optional.empty();
         }
+        try {
+            dataOperator.query().where("world_name").eq(name).delete();
+            settingsCache.remove(name);
+        } catch (DataAccessException failure) {
+            plugin.getLogger().warn(failure, WorldText.plain(messages, messages.key("worlds.log.delete.settings_cleanup_failed"), world, path));
+            return Optional.empty();
+        }
+        var message = messages.key("worlds.world.delete.success");
+        plugin.getLogger().info(WorldText.plain(messages, message, world, path));
+        return Optional.of(Text.of(message, world, path));
+    }
 
-        // Remove from database
-        dataOperator.query()
-            .where("world_name").eq(ownName)
-            .delete();
-        settingsCache.remove(ownName);
+    private void removeFromStartupWorlds(String name) throws IOException {
+        List<String> previous = config.getLoadWorldsOnStart();
+        List<String> remaining = previous.stream().filter(entry -> !name.equalsIgnoreCase(entry)).toList();
+        if (remaining.size() == previous.size()) {
+            return;
+        }
+        config.setLoadWorldsOnStart(remaining);
+        try {
+            config.saveOperatorChange("load_worlds_on_start");
+        } catch (IOException failure) {
+            config.setLoadWorldsOnStart(previous);
+            throw failure;
+        }
+    }
 
-        return wasLoaded || folderExisted;
+    private Optional<Text> refuseDeletion(String name, String reason, Arg... details) {
+        plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.delete.refused"),
+                Arg.string("world", String.valueOf(name)), storageReason(reason, details)));
+        return Optional.empty();
+    }
+
+    private void logDeletionFailure(String name, IOException failure) {
+        logStorageFailure("delete_failed", name, failure);
     }
 
     /**
@@ -913,18 +1000,7 @@ public class WorldService {
      * <p>The comparison is case-insensitive, which is deliberately wider than the exact
      * {@code contains} check this list was originally read with. {@code CraftServer#getWorld} looks
      * its argument up as {@code name.toLowerCase(Locale.ROOT)}, so an exact-match guard here is
-     * bypassable on every platform by typing a protected world's name in another case; on a
-     * case-insensitive filesystem (Windows, macOS) {@code new File(worldContainer, name)} then
-     * resolves to the real folder and the deletion goes through.
-     *
-     * <p>The wider match can err, and it errs in one direction only: it can refuse a world the
-     * operator did not list. Two worlds that differ only by case cannot both be loaded, but two
-     * such folders can both sit on disk on a case-sensitive filesystem, and
-     * {@link #deleteWorld(String)} deliberately accepts an unloaded world -- so listing
-     * {@code Arena} does now refuse {@code /world delete arena}. That is an inconvenience with a
-     * manual workaround (rename, or drop the entry), whereas on the very same input the
-     * exact-match version resolved {@code Bukkit.getWorld("arena")} to the loaded {@code Arena},
-     * unloaded it, and deleted the {@code arena} folder. A refusal is the safe error here.
+     * bypassable on every platform by typing a protected world's name in another case.
      *
      * <p>{@link String#equalsIgnoreCase(String)} is locale-independent, so this does not inherit
      * the Turkish dotted-I trap that a {@code toLowerCase()} without an explicit locale would.
@@ -980,43 +1056,6 @@ public class WorldService {
         return !".".equals(name) && !"..".equals(name);
     }
 
-    /**
-     * Delete folder recursively.
-     *
-     * <p>A linked directory is not part of the world folder, so only the link entry is removed --
-     * this method never descends into a {@link Files#isSymbolicLink(java.nio.file.Path) symbolic
-     * link}, even when it points at a directory. Only real subdirectories are recursed into.
-     *
-     * <p>That holds for {@code folder} itself as well as for anything under it. It did not, once:
-     * the rule was written for a link found among the children, and a link in the root position
-     * was followed, because {@link File#listFiles()} resolves it -- so everything under the target
-     * was deleted through the link while only the link entry was reported as the world folder.
-     * A rule about links has to hold wherever the link is, or it is a rule about one position.
-     *
-     * @return true if every entry under {@code folder} (and {@code folder} itself) was
-     *         successfully removed; false if {@link File#delete()} refused any entry (for example
-     *         a permission issue or a lingering lock), in which case some data may remain on disk.
-     */
-    private boolean deleteFolder(File folder) {
-        if (Files.isSymbolicLink(folder.toPath())) {
-            return folder.delete();
-        }
-        File[] files = folder.listFiles();
-        boolean allDeleted = true;
-        if (files != null) {
-            for (File file : files) {
-                if (file.isDirectory() && !Files.isSymbolicLink(file.toPath())) {
-                    if (!deleteFolder(file)) {
-                        allDeleted = false;
-                    }
-                } else if (!file.delete()) {
-                    allDeleted = false;
-                }
-            }
-        }
-        return folder.delete() && allDeleted;
-    }
-    
     /**
      * Set world spawn. The five spawn columns are written as one change through {@link #changeSettings},
      * so they are never mixed with another server's spawn and no other setting is written back.

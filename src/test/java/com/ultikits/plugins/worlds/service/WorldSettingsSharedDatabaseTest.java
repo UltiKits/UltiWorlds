@@ -7,6 +7,7 @@ import com.ultikits.plugins.worlds.testsupport.SharedSqliteDatabase;
 import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.interfaces.DataOperator;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -23,6 +24,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 /**
  * World settings on servers that share one database
@@ -73,10 +76,11 @@ class WorldSettingsSharedDatabaseTest {
     private WorldCommand server() throws Exception {
         WorldService service = new WorldService();
         UltiWorldsTestHelper.setField(service, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(service, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(service, "config", UltiWorldsTestHelper.createDefaultConfig());
         UltiWorldsTestHelper.setField(service, "dataOperator", database.openAs(WorldSettings.class));
         WorldCommand command = new WorldCommand();
-        UltiWorldsTestHelper.setField(command, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(command, "worldService", service);
         return command;
     }
@@ -101,6 +105,23 @@ class WorldSettingsSharedDatabaseTest {
                 WhereCondition.builder().column("world_name").value(WORLD).build());
         assertThat(rows).as("exactly one stored settings row for the world").hasSize(1);
         return rows.get(0);
+    }
+
+    @Test
+    void reopensTheCanonicalRowAfterWritingWithADifferentSpelling() throws Exception {
+        var player = operatorAt(0, 64, 0);
+        try (var bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
+            bukkit.when(() -> Bukkit.getWorld("SHARED_WORLD")).thenReturn(world);
+            server().setWorldOption(player, "SHARED_WORLD", "description", "persisted description");
+        }
+
+        var reopened = database.openAs(WorldSettings.class);
+        assertThat(reopened.getAll()).singleElement().satisfies(row -> {
+            assertThat(row.getWorldName()).isEqualTo(WORLD);
+            assertThat(row.getDescription()).isEqualTo("persisted description");
+        });
+        assertThat(serviceOf(server()).getOrCreateSettings(world.getName()).getDescription())
+                .isEqualTo("persisted description");
     }
 
     @Test

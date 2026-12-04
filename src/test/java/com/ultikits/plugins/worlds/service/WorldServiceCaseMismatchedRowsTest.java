@@ -58,7 +58,6 @@ class WorldServiceCaseMismatchedRowsTest {
     void setUp() throws Exception {
         UltiWorldsTestHelper.setUp();
         mockPlugin = UltiWorldsTestHelper.getMockPlugin();
-        when(mockPlugin.i18n(anyString())).thenAnswer(CatalogueText.answer("en"));
         mockConfig = UltiWorldsTestHelper.createDefaultConfig();
         when(mockConfig.getLoadWorldsOnStart()).thenReturn(Collections.<String>emptyList());
         mockDataOperator = mock(DataOperator.class);
@@ -82,6 +81,7 @@ class WorldServiceCaseMismatchedRowsTest {
         worldService = new WorldService();
         UltiWorldsTestHelper.setField(worldService, "config", mockConfig);
         UltiWorldsTestHelper.setField(worldService, "plugin", mockPlugin);
+        UltiWorldsTestHelper.setField(worldService, "messages", UltiWorldsTestHelper.messages());
         when(mockPlugin.getDataOperator(WorldSettings.class)).thenReturn(mockDataOperator);
     }
 
@@ -97,8 +97,8 @@ class WorldServiceCaseMismatchedRowsTest {
     }
 
     private String expectedWarning(String row, String world) {
-        return Placeholders.fill(CatalogueText.text("en", "log.settings_row_case_mismatch"),
-            "{ROW}", row, "{WORLD}", world);
+        return CatalogueText.text("en", "worlds.log.settings_row_case_mismatch")
+                .replace("<row>", row).replace("<world>", world);
     }
 
     @Test
@@ -132,11 +132,11 @@ class WorldServiceCaseMismatchedRowsTest {
     @DisplayName("the warning does not claim the row is unused on every storage type: MySQL's default collation ignores case")
     void warningDoesNotPromiseTheRowIsUnusedOnMysql() {
         for (String language : new String[] {"en", "zh"}) {
-            assertThat(CatalogueText.text(language, "log.settings_row_case_mismatch"))
+            assertThat(CatalogueText.text(language, "worlds.log.settings_row_case_mismatch"))
                 .as("the %s text names MySQL, whose lookup may still reach the row", language)
                 .contains("MySQL");
         }
-        assertThat(CatalogueText.text("en", "log.settings_row_case_mismatch"))
+        assertThat(CatalogueText.text("en", "worlds.log.settings_row_case_mismatch"))
             .as("it must not tell the operator to delete a row by name, which on MySQL reaches both rows")
             .doesNotContain("ignore or remove the old row");
     }

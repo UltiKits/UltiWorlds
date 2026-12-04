@@ -75,7 +75,7 @@ class WorldSettingsNullColumnsSharedDatabaseTest {
 
     private WorldCommand commandOver(WorldService service) throws Exception {
         WorldCommand command = new WorldCommand();
-        UltiWorldsTestHelper.setField(command, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(command, "worldService", service);
         return command;
     }
@@ -83,6 +83,7 @@ class WorldSettingsNullColumnsSharedDatabaseTest {
     private WorldService serviceOver(DataOperator<WorldSettings> operator) throws Exception {
         WorldService service = new WorldService();
         UltiWorldsTestHelper.setField(service, "plugin", UltiWorldsTestHelper.getMockPlugin());
+        UltiWorldsTestHelper.setField(service, "messages", UltiWorldsTestHelper.messages());
         UltiWorldsTestHelper.setField(service, "config", UltiWorldsTestHelper.createDefaultConfig());
         UltiWorldsTestHelper.setField(service, "dataOperator", operator);
         return service;

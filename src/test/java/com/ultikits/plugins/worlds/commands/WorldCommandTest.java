@@ -1,12 +1,23 @@
 package com.ultikits.plugins.worlds.commands;
 
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.plugins.worlds.UltiWorlds;
+import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.text.Component;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.command.ConsoleCommandSenderMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
+import org.mockbukkit.mockbukkit.world.WorldMock;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
-import com.ultikits.plugins.worlds.gui.DeleteConfirmPageDriver;
-import com.ultikits.plugins.worlds.gui.WorldDeleteConfirmPage;
 import com.ultikits.plugins.worlds.service.WorldService;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -16,7 +27,6 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
-import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.util.*;
@@ -32,34 +42,62 @@ import static org.mockito.Mockito.*;
  * @version 2.0.0
  */
 @DisplayName("WorldCommand Tests")
+@UltiToolsTest(UltiWorlds.class)
 class WorldCommandTest {
 
+    @Autowired
     private WorldCommand command;
+    @Autowired
     private WorldService mockWorldService;
+    @Autowired
+    private Messages messages;
     private WorldConfig mockConfig;
-    private UltiToolsPlugin mockPlugin;
+    private ServerMock server;
+    private UltiTools framework;
+    private PlayerMock operator;
+
+    @ConfigureTestBeans
+    static void replaceService(BeanOverrides beans) {
+        beans.replace(UltiWorlds.class, WorldService.class, mock(WorldService.class));
+    }
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiWorldsTestHelper.setUp();
-        mockPlugin = UltiWorldsTestHelper.getMockPlugin();
-
-        command = new WorldCommand();
-        mockWorldService = mock(WorldService.class);
+    void setUp(ServerMock server) {
+        this.server = server;
+        framework = UltiTools.getInstance();
+        framework.getConfig().set("language", "en");
+        if (server.getWorld("world") == null) {
+            server.addSimpleWorld("world");
+        }
+        operator = server.addPlayer();
+        operator.setOp(true);
+        reset(mockWorldService);
         mockConfig = UltiWorldsTestHelper.createDefaultConfig();
-
-        UltiWorldsTestHelper.setField(command, "worldService", mockWorldService);
-        UltiWorldsTestHelper.setField(command, "plugin", mockPlugin);
-
         when(mockWorldService.getConfig()).thenReturn(mockConfig);
         UltiWorldsTestHelper.applyChangesToHeldSettings(mockWorldService);
-        lenient().when(mockWorldService.getDeleteConfirmationWindow())
-                .thenReturn(new com.ultikits.plugins.worlds.service.DeleteConfirmationWindow());
     }
 
     @AfterEach
-    void tearDown() throws Exception {
-        UltiWorldsTestHelper.tearDown();
+    void tearDown() {
+        operator.disconnect();
+        ((WorldMock) server.getWorld("world")).setEnvironment(World.Environment.NORMAL);
+    }
+
+    private PlayerMock operator() {
+        return operator;
+    }
+
+    private List<Component> replies(PlayerMock player) {
+        List<Component> sent = new ArrayList<>();
+        for (Component line; (line = player.nextComponentMessage()) != null; ) {
+            sent.add(line);
+        }
+        return sent;
+    }
+
+    private void assertReply(PlayerMock player, String key, Arg... args) {
+        new MessageAssertions(messages).assertMessage(player, messages.key(key), args);
+        assertThat(player.nextComponentMessage()).isNull();
     }
 
     @Nested
@@ -69,7 +107,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestWorlds should return world names")
         void suggestWorlds() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world1 = mock(World.class);
                 World world2 = mock(World.class);
                 when(world1.getName()).thenReturn("world");
@@ -77,7 +115,7 @@ class WorldCommandTest {
 
                 bukkit.when(Bukkit::getWorlds).thenReturn(Arrays.asList(world1, world2));
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
                 List<String> suggestions = command.suggestWorlds(player, "");
 
                 assertThat(suggestions).containsExactly("world", "world_nether");
@@ -87,7 +125,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestWorlds should filter by input")
         void suggestWorldsFilter() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world1 = mock(World.class);
                 World world2 = mock(World.class);
                 World world3 = mock(World.class);
@@ -97,7 +135,7 @@ class WorldCommandTest {
 
                 bukkit.when(Bukkit::getWorlds).thenReturn(Arrays.asList(world1, world2, world3));
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
                 List<String> suggestions = command.suggestWorlds(player, "world");
 
                 assertThat(suggestions).containsExactly("world", "world_nether");
@@ -107,7 +145,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestWorldTypes should return environment types")
         void suggestWorldTypes() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestWorldTypes(player, "");
 
             assertThat(suggestions).containsExactly("NORMAL", "NETHER", "THE_END");
@@ -116,7 +154,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestOptions should return setting options")
         void suggestOptions() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestOptions(player, "");
 
             assertThat(suggestions).contains("pvp", "monsters", "animals", "weather", "hidden",
@@ -126,7 +164,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestBooleans should return boolean values")
         void suggestBooleans() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestBooleans(player, "");
 
             assertThat(suggestions).containsExactly("true", "false", "on", "off");
@@ -140,7 +178,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("listWorlds should display all worlds")
         void listWorlds() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world1 = mock(World.class);
                 World world2 = mock(World.class);
                 when(world1.getName()).thenReturn("world");
@@ -156,11 +194,11 @@ class WorldCommandTest {
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings1);
                 when(mockWorldService.getOrCreateSettings("pvp")).thenReturn(settings2);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.listWorlds(player);
 
-                verify(player, atLeast(2)).sendMessage(anyString());
+                assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(2);
             }
         }
     }
@@ -175,7 +213,7 @@ class WorldCommandTest {
             when(mockConfig.isTpToWorldEnabled()).thenReturn(true);
             when(mockWorldService.teleportToWorld(any(), anyString())).thenReturn(true);
 
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
 
             command.teleportToWorld(player, "world");
 
@@ -187,12 +225,12 @@ class WorldCommandTest {
         void teleportToWorldDisabled() {
             when(mockConfig.isTpToWorldEnabled()).thenReturn(false);
 
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
 
             command.teleportToWorld(player, "world");
 
             verify(mockWorldService, never()).teleportToWorld(any(), anyString());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
     }
 
@@ -203,7 +241,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update PVP setting")
         void setWorldOptionPvp() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -211,7 +249,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "pvp", "false");
 
@@ -219,7 +257,7 @@ class WorldCommandTest {
                 InOrder order = inOrder(mockWorldService, world);
                 order.verify(mockWorldService).changeSettings(eq("world"), any());
                 order.verify(world).setPVP(false);
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
@@ -227,27 +265,27 @@ class WorldCommandTest {
         @ValueSource(booleans = {true, false})
         @DisplayName("setWorldOption must leave live PVP unchanged when settings storage throws")
         void setWorldOptionPvpStorageFailure(boolean requestedPvp) {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
                 DataAccessException failure = new DataAccessException("settings storage unavailable");
                 doThrow(failure).when(mockWorldService).changeSettings(eq("world"), any());
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 assertThatThrownBy(() -> command.setWorldOption(player, "world", "pvp",
                         Boolean.toString(requestedPvp))).isSameAs(failure);
 
                 verify(mockWorldService).changeSettings(eq("world"), any());
                 verify(world, never()).setPVP(anyBoolean());
-                verify(player, never()).sendMessage(anyString());
+                assertThat(replies(player)).isEmpty();
             }
         }
 
         @Test
         @DisplayName("setWorldOption should update display name")
         void setWorldOptionDisplayName() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -255,7 +293,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "displayname", "Custom World");
 
@@ -267,7 +305,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should handle invalid option")
         void setWorldOptionInvalid() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -275,27 +313,27 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "invalid_option", "value");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("setWorldOption should handle world not found")
         void setWorldOptionWorldNotFound() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("unknown")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "unknown", "pvp", "true");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
     }
@@ -307,7 +345,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("protectWorld should enable full protection")
         void protectWorld() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -315,20 +353,20 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.protectWorld(player, "world");
 
                 assertThat(settings.hasProtection()).isTrue();
                 verify(mockWorldService).changeSettings(eq("world"), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("unprotectWorld should disable all protection")
         void unprotectWorld() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -337,7 +375,7 @@ class WorldCommandTest {
                 settings.enableFullProtection();
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.unprotectWorld(player, "world");
 
@@ -354,39 +392,32 @@ class WorldCommandTest {
         @Test
         @DisplayName("blockWorld should block world and kick players")
         void blockWorld() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                World defaultWorld = mock(World.class);
-                Player playerInWorld = UltiWorldsTestHelper.createMockPlayer("PlayerInWorld", UUID.randomUUID());
-
-                when(world.getName()).thenReturn("blocked_world");
-                when(world.getPlayers()).thenReturn(Collections.singletonList(playerInWorld));
-                when(defaultWorld.getSpawnLocation()).thenReturn(mock(org.bukkit.Location.class));
-
-                bukkit.when(() -> Bukkit.getWorld("blocked_world")).thenReturn(world);
-                bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(defaultWorld);
-                when(defaultWorld.getName()).thenReturn("world");
-
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-
+            World world = server.addSimpleWorld("blocked_world");
+            PlayerMock playerInWorld = server.addPlayer();
+            try {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("blocked_world");
+                when(mockWorldService.canEnterWorld(eq(playerInWorld), anyString())).thenReturn(true);
                 when(mockWorldService.getOrCreateSettings("blocked_world")).thenReturn(settings);
+                when(mockWorldService.getOrCreateSettings("world"))
+                        .thenReturn(UltiWorldsTestHelper.createSampleWorldSettings("world"));
+                assertThat(playerInWorld.teleport(world.getSpawnLocation())).isTrue();
 
-                Player admin = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-
-                command.blockWorld(admin, "blocked_world");
+                command.blockWorld(operator(), "blocked_world");
 
                 assertThat(settings.isBlocked()).isTrue();
                 verify(mockWorldService).changeSettings(eq("blocked_world"), any());
-                verify(playerInWorld).teleport(any(org.bukkit.Location.class));
-                verify(playerInWorld).sendMessage(anyString());
+                assertThat(playerInWorld.getWorld()).isSameAs(server.getWorld("world"));
+                assertReply(playerInWorld, "worlds.world.block.kicked", Arg.string("world", "blocked_world"));
+            } finally {
+                playerInWorld.disconnect();
+                server.unloadWorld(world, false);
             }
         }
 
         @Test
         @DisplayName("unblockWorld should unblock world")
         void unblockWorld() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -395,7 +426,7 @@ class WorldCommandTest {
                 settings.setBlocked(true);
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.unblockWorld(player, "world");
 
@@ -412,13 +443,13 @@ class WorldCommandTest {
         @Test
         @DisplayName("createWorld should create world when player has permission")
         void createWorld() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("new_world")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.create")).thenReturn(true);
+                PlayerMock player = operator();
+                player.addAttachment(framework, "ultiworlds.admin.create", true);
                 when(mockWorldService.createWorld("new_world", World.Environment.NORMAL,
-                        org.bukkit.WorldType.NORMAL, null)).thenReturn(true);
+                        org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.CREATED);
 
                 command.createWorld(player, "new_world");
 
@@ -430,57 +461,57 @@ class WorldCommandTest {
         @Test
         @DisplayName("createWorld should deny when player has no permission")
         void createWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.create")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.create", false);
 
             command.createWorld(player, "new_world");
 
             verify(mockWorldService, never()).createWorld(anyString(), any(), any(), anyString());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("createWorld should warn when world already exists")
         void createWorldExists() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World existing = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("existing")).thenReturn(existing);
                 when(existing.getName()).thenReturn("existing");
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.create")).thenReturn(true);
+                PlayerMock player = operator();
+                player.addAttachment(framework, "ultiworlds.admin.create", true);
 
                 command.createWorld(player, "existing");
 
                 verify(mockWorldService, never()).createWorld(anyString(), any(), any(), anyString());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("createWorld should send failure message when creation fails")
         void createWorldFails() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("failed")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.create")).thenReturn(true);
+                PlayerMock player = operator();
+                player.addAttachment(framework, "ultiworlds.admin.create", true);
                 when(mockWorldService.createWorld("failed", World.Environment.NORMAL,
-                        org.bukkit.WorldType.NORMAL, null)).thenReturn(false);
+                        org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.FAILED);
 
                 command.createWorld(player, "failed");
 
-                verify(player, atLeast(2)).sendMessage(anyString()); // creating + failed messages
+                assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(2); // creating + failed messages
             }
         }
 
         @Test
         @DisplayName("createWorldWithType should create NETHER world")
         void createWorldWithType() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.create")).thenReturn(true);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.create", true);
             when(mockWorldService.createWorld("nether_world", World.Environment.NETHER,
-                    org.bukkit.WorldType.NORMAL, null)).thenReturn(true);
+                    org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.CREATED);
 
             command.createWorldWithType(player, "nether_world", "NETHER");
 
@@ -491,38 +522,38 @@ class WorldCommandTest {
         @Test
         @DisplayName("createWorldWithType should deny when no permission")
         void createWorldWithTypeNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.create")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.create", false);
 
             command.createWorldWithType(player, "new_world", "NORMAL");
 
             verify(mockWorldService, never()).createWorld(anyString(), any(), any(), anyString());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("createWorldWithType should handle invalid type")
         void createWorldWithInvalidType() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.create")).thenReturn(true);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.create", true);
 
             command.createWorldWithType(player, "new_world", "INVALID_TYPE");
 
             verify(mockWorldService, never()).createWorld(anyString(), any(), any(), anyString());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("createWorldWithType should send failure message when creation fails")
         void createWorldWithTypeFails() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.create")).thenReturn(true);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.create", true);
             when(mockWorldService.createWorld("failed", World.Environment.NORMAL,
-                    org.bukkit.WorldType.NORMAL, null)).thenReturn(false);
+                    org.bukkit.WorldType.NORMAL, null)).thenReturn(WorldService.CreateResult.FAILED);
 
             command.createWorldWithType(player, "failed", "NORMAL");
 
-            verify(player, atLeast(2)).sendMessage(anyString()); // creating + failed
+            assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(2); // creating + failed
         }
     }
 
@@ -531,272 +562,102 @@ class WorldCommandTest {
     class LoadUnloadCommands {
 
         @Test
-        @DisplayName("loadWorld should load an existing on-disk folder when player has permission")
-        void loadWorld() {
-            java.io.File container = new java.io.File(System.getProperty("java.io.tmpdir"));
-            java.io.File worldFolder = new java.io.File(container, "myworld");
-            worldFolder.mkdirs();
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld("myworld")).thenReturn(null);
-                bukkit.when(Bukkit::getWorldContainer).thenReturn(container);
+        void loadsAWorldWithAVerifiedSourceWithoutRequiringALocationRecord() {
+            PlayerMock player = operator();
+            when(mockWorldService.loadAvailability("myworld")).thenReturn(WorldService.LoadAvailability.AVAILABLE);
+            when(mockWorldService.loadWorld("myworld")).thenReturn(true);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.load")).thenReturn(true);
-                when(mockWorldService.loadWorld("myworld")).thenReturn(true);
+            command.loadWorld(player, "myworld");
 
-                command.loadWorld(player, "myworld");
-
-                verify(mockWorldService).loadWorld("myworld");
-                verify(player).sendMessage(anyString());
-            } finally {
-                worldFolder.delete();
-            }
+            verify(mockWorldService).loadWorld("myworld");
+            verify(mockWorldService, never()).hasRecordedWorld("myworld");
+            assertReply(player, "worlds.world.load.success", Arg.string("world", "myworld"));
         }
 
         @Test
         @DisplayName("loadWorld should deny when no permission")
         void loadWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.load")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.load", false);
 
             command.loadWorld(player, "myworld");
 
             verify(mockWorldService, never()).loadWorld(anyString());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
-        @DisplayName("loadWorld should send failure message when an existing folder fails to load")
-        void loadWorldFails() {
-            java.io.File container = new java.io.File(System.getProperty("java.io.tmpdir"));
-            java.io.File worldFolder = new java.io.File(container, "missing");
-            worldFolder.mkdirs();
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld("missing")).thenReturn(null);
-                bukkit.when(Bukkit::getWorldContainer).thenReturn(container);
+        void knownWorldThatFailsToLoadReportsFailure() {
+            PlayerMock player = operator();
+            when(mockWorldService.loadAvailability("missing")).thenReturn(WorldService.LoadAvailability.AVAILABLE);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.load")).thenReturn(true);
-                when(mockWorldService.loadWorld("missing")).thenReturn(false);
+            command.loadWorld(player, "missing");
 
-                command.loadWorld(player, "missing");
-
-                verify(mockWorldService).loadWorld("missing");
-                verify(player).sendMessage("world.load.failed");
-            } finally {
-                worldFolder.delete();
-            }
+            verify(mockWorldService).loadWorld("missing");
+            assertReply(player, "worlds.world.load.failed");
         }
 
         @Test
-        @DisplayName("loadWorld should send the not-found key and never touch the loader for a name that is neither loaded nor on disk")
-        void loadWorldSendsNotFoundForNonexistentName() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld("ghost_world")).thenReturn(null);
-                bukkit.when(Bukkit::getWorldContainer)
-                        .thenReturn(new java.io.File(System.getProperty("java.io.tmpdir"),
-                                "ultiworlds-test-empty-container-" + UUID.randomUUID()));
+        void unverifiedWorldDoesNotReachTheLoader() {
+            PlayerMock player = operator();
+            when(mockWorldService.loadAvailability("ghost_world")).thenReturn(WorldService.LoadAvailability.UNVERIFIED);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.load")).thenReturn(true);
+            command.loadWorld(player, "ghost_world");
 
-                command.loadWorld(player, "ghost_world");
-
-                verify(mockWorldService, never()).loadWorld(anyString());
-                verify(player).sendMessage("world.not_found");
-            }
+            verify(mockWorldService, never()).loadWorld(anyString());
+            assertReply(player, "worlds.world.storage_unverified", Arg.string("world", "ghost_world"));
         }
 
         @Test
         @DisplayName("unloadWorld should unload when player has permission")
         void unloadWorld() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.unload")).thenReturn(true);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.unload", true);
             when(mockConfig.getDefaultWorld()).thenReturn("world");
             when(mockWorldService.unloadWorld("myworld", true)).thenReturn(true);
 
             command.unloadWorld(player, "myworld");
 
             verify(mockWorldService).unloadWorld("myworld", true);
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("unloadWorld should deny when no permission")
         void unloadWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.unload")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.unload", false);
 
             command.unloadWorld(player, "myworld");
 
             verify(mockWorldService, never()).unloadWorld(anyString(), anyBoolean());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("unloadWorld should deny unloading default world")
         void unloadWorldDefault() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.unload")).thenReturn(true);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.unload", true);
             when(mockConfig.getDefaultWorld()).thenReturn("world");
 
             command.unloadWorld(player, "world");
 
             verify(mockWorldService, never()).unloadWorld(anyString(), anyBoolean());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("unloadWorld should send failure message when unload fails")
         void unloadWorldFails() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.unload")).thenReturn(true);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.unload", true);
             when(mockConfig.getDefaultWorld()).thenReturn("world");
             when(mockWorldService.unloadWorld("myworld", true)).thenReturn(false);
 
             command.unloadWorld(player, "myworld");
 
-            verify(player).sendMessage(anyString());
-        }
-    }
-
-    @Nested
-    @DisplayName("Delete Command")
-    class DeleteCommandTests {
-
-        /**
-         * Runs {@code /world delete <name>} and returns the arguments of every confirmation page it
-         * opened. Since UltiKits/UltiWorlds#19 the command itself never deletes; it opens
-         * {@link WorldDeleteConfirmPage}, and the page's confirm button deletes.
-         */
-        private List<List<Object>> deleteOpening(Player player, String name) {
-            List<List<Object>> opened = new ArrayList<>();
-            try (MockedConstruction<WorldDeleteConfirmPage> pages = DeleteConfirmPageDriver.intercept(opened)) {
-                command.deleteWorld(player, name);
-                for (WorldDeleteConfirmPage page : pages.constructed()) {
-                    verify(page).open();
-                }
-            }
-            return opened;
-        }
-
-        @Test
-        @DisplayName("deleteWorld should open the confirmation page for that world when player has permission")
-        void deleteWorld() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                bukkit.when(() -> Bukkit.getWorld("old_world")).thenReturn(world);
-                when(world.getName()).thenReturn("old_world");
-
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(true);
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-                when(mockWorldService.deleteWorld("old_world")).thenReturn(true);
-
-                List<List<Object>> opened = deleteOpening(player, "old_world");
-
-                assertThat(opened).hasSize(1);
-                assertThat(opened.get(0).get(2)).isEqualTo("old_world");
-                verify(mockWorldService, never()).deleteWorld(anyString());
-            }
-        }
-
-        @Test
-        @DisplayName("deleteWorld should still work for a world that was unloaded but whose folder remains on disk")
-        void deleteWorldAllowsAnUnloadedWorldWithAnExistingFolder() {
-            java.io.File container = new java.io.File(System.getProperty("java.io.tmpdir"));
-            java.io.File worldFolder = new java.io.File(container, "unloaded_world");
-            worldFolder.mkdirs();
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                bukkit.when(() -> Bukkit.getWorld("unloaded_world")).thenReturn(null);
-                bukkit.when(Bukkit::getWorldContainer).thenReturn(container);
-
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(true);
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-                when(mockWorldService.deleteWorld("unloaded_world")).thenReturn(true);
-
-                List<List<Object>> opened = deleteOpening(player, "unloaded_world");
-
-                assertThat(opened).hasSize(1);
-                assertThat(opened.get(0).get(2)).isEqualTo("unloaded_world");
-            } finally {
-                worldFolder.delete();
-            }
-        }
-
-        @Test
-        @DisplayName("deleteWorld should still work for a loaded world whose name predates the wizard's format")
-        void deleteWorldAllowsANameOutsideTheWizardFormat() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                bukkit.when(() -> Bukkit.getWorld("legacy.world")).thenReturn(world);
-                when(world.getName()).thenReturn("legacy.world");
-
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(true);
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-                when(mockWorldService.deleteWorld("legacy.world")).thenReturn(true);
-
-                List<List<Object>> opened = deleteOpening(player, "legacy.world");
-
-                assertThat(opened).hasSize(1);
-                assertThat(opened.get(0).get(2)).isEqualTo("legacy.world");
-            }
-        }
-
-        @Test
-        @DisplayName("deleteWorld should deny when no permission")
-        void deleteWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(false);
-
-            command.deleteWorld(player, "old_world");
-
-            verify(mockWorldService, never()).deleteWorld(anyString());
-            verify(player).sendMessage(anyString());
-        }
-
-        @Test
-        @DisplayName("deleteWorld should deny deleting default world")
-        void deleteWorldDefault() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
-                when(world.getName()).thenReturn("world");
-
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(true);
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-
-                command.deleteWorld(player, "world");
-
-                verify(mockWorldService, never()).deleteWorld(anyString());
-                verify(player).sendMessage(anyString());
-            }
-        }
-
-        @Test
-        @DisplayName("a deletion that fails after confirm is reported as failed")
-        void deleteWorldFails() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                World world = mock(World.class);
-                bukkit.when(() -> Bukkit.getWorld("old_world")).thenReturn(world);
-                when(world.getName()).thenReturn("old_world");
-
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.delete")).thenReturn(true);
-                when(mockConfig.getDefaultWorld()).thenReturn("world");
-                when(mockWorldService.deleteWorld("old_world")).thenReturn(false);
-
-                List<List<Object>> opened = deleteOpening(player, "old_world");
-                assertThat(opened).hasSize(1);
-                DeleteConfirmPageDriver.confirm(DeleteConfirmPageDriver.rebuild(opened.get(0)));
-
-                verify(mockWorldService).deleteWorld("old_world");
-                verify(mockPlugin).i18n("command.delete.failed");
-                verify(mockPlugin, never()).i18n("command.delete.success");
-            }
+            assertThat(replies(player)).hasSize(1);
         }
     }
 
@@ -807,19 +668,19 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should deny when no permission")
         void setWorldOptionNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.settings")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.settings", false);
 
             command.setWorldOption(player, "world", "pvp", "true");
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("setWorldOption should update monsters setting")
         void setWorldOptionMonsters() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -827,7 +688,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "monsters", "false");
 
@@ -839,7 +700,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update animals setting")
         void setWorldOptionAnimals() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -847,7 +708,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "animals", "false");
 
@@ -859,7 +720,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update weather setting")
         void setWorldOptionWeather() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -867,7 +728,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "weather", "false");
 
@@ -879,7 +740,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update hidden setting")
         void setWorldOptionHidden() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -887,7 +748,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "hidden", "true");
 
@@ -899,7 +760,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update locked setting")
         void setWorldOptionLocked() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -907,7 +768,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "locked", "on");
 
@@ -919,7 +780,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update blocked setting")
         void setWorldOptionBlocked() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -927,7 +788,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "blocked", "1");
 
@@ -939,7 +800,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update description with desc alias")
         void setWorldOptionDesc() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -947,7 +808,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "desc", "My description");
 
@@ -959,7 +820,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update description with description option")
         void setWorldOptionDescription() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -967,7 +828,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "description", "Test desc");
 
@@ -979,7 +840,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should update name alias for displayname")
         void setWorldOptionName() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -987,7 +848,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "name", "My World");
 
@@ -1010,7 +871,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "icon", "diamond_block");
 
@@ -1027,54 +888,54 @@ class WorldCommandTest {
         @Test
         @DisplayName("protectWorld should deny when no permission")
         void protectWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.protect")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.protect", false);
 
             command.protectWorld(player, "world");
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("protectWorld should deny when world not found")
         void protectWorldNotFound() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("unknown")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.protectWorld(player, "unknown");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("unprotectWorld should deny when no permission")
         void unprotectWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.protect")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.protect", false);
 
             command.unprotectWorld(player, "world");
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("unprotectWorld should deny when world not found")
         void unprotectWorldNotFound() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("unknown")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.unprotectWorld(player, "unknown");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
     }
@@ -1086,34 +947,34 @@ class WorldCommandTest {
         @Test
         @DisplayName("blockWorld should deny when no permission")
         void blockWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.block")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.block", false);
 
             command.blockWorld(player, "world");
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("blockWorld should deny when world not found")
         void blockWorldNotFound() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("unknown")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.blockWorld(player, "unknown");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("blockWorld should use fallback world when default not found")
         void blockWorldFallbackDefault() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 World fallbackWorld = mock(World.class);
                 Location fallbackSpawn = mock(org.bukkit.Location.class);
@@ -1131,7 +992,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("blocked_world");
                 when(mockWorldService.getOrCreateSettings("blocked_world")).thenReturn(settings);
 
-                Player admin = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock admin = operator();
 
                 command.blockWorld(admin, "blocked_world");
 
@@ -1143,27 +1004,27 @@ class WorldCommandTest {
         @Test
         @DisplayName("unblockWorld should deny when no permission")
         void unblockWorldNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.block")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.block", false);
 
             command.unblockWorld(player, "world");
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("unblockWorld should deny when world not found")
         void unblockWorldNotFound() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("unknown")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.unblockWorld(player, "unknown");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
     }
@@ -1175,24 +1036,24 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldSpawn should set spawn location")
         void setWorldSpawn() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
 
             command.setWorldSpawn(player);
 
             verify(mockWorldService).setWorldSpawn(eq("world"), any(org.bukkit.Location.class));
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("setWorldSpawn should deny when no permission")
         void setWorldSpawnNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.setspawn")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.setspawn", false);
 
             command.setWorldSpawn(player);
 
             verify(mockWorldService, never()).setWorldSpawn(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
     }
 
@@ -1203,28 +1064,22 @@ class WorldCommandTest {
         @Test
         @DisplayName("worldInfo should display world information")
         void worldInfo() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            World world = player.getWorld();
-            when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
-            when(world.getSeed()).thenReturn(12345L);
-            when(world.getPlayers()).thenReturn(Collections.emptyList());
+            PlayerMock player = operator();
+            ((WorldMock) player.getWorld()).setEnvironment(World.Environment.NORMAL);
 
             WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
             when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
             command.worldInfo(player);
 
-            verify(player, atLeast(8)).sendMessage(anyString());
+            assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(8);
         }
 
         @Test
         @DisplayName("worldInfo should handle null display name")
         void worldInfoNullDisplayName() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            World world = player.getWorld();
-            when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
-            when(world.getSeed()).thenReturn(12345L);
-            when(world.getPlayers()).thenReturn(Collections.emptyList());
+            PlayerMock player = operator();
+            ((WorldMock) player.getWorld()).setEnvironment(World.Environment.NORMAL);
 
             WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
             settings.setDisplayName(null);
@@ -1232,17 +1087,14 @@ class WorldCommandTest {
 
             command.worldInfo(player);
 
-            verify(player, atLeast(8)).sendMessage(anyString());
+            assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(8);
         }
 
         @Test
         @DisplayName("worldInfo should show blocked and protected status")
         void worldInfoBlockedProtected() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            World world = player.getWorld();
-            when(world.getEnvironment()).thenReturn(World.Environment.NETHER);
-            when(world.getSeed()).thenReturn(99999L);
-            when(world.getPlayers()).thenReturn(Collections.emptyList());
+            PlayerMock player = operator();
+            ((WorldMock) player.getWorld()).setEnvironment(World.Environment.NETHER);
 
             WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
             settings.setBlocked(true);
@@ -1253,7 +1105,7 @@ class WorldCommandTest {
 
             command.worldInfo(player);
 
-            verify(player, atLeast(8)).sendMessage(anyString());
+            assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(8);
         }
     }
 
@@ -1264,34 +1116,34 @@ class WorldCommandTest {
         @Test
         @DisplayName("help should display basic commands")
         void helpBasic() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin", false);
 
             command.help(player);
 
-            verify(player, atLeast(4)).sendMessage(anyString());
+            assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(4);
         }
 
         @Test
         @DisplayName("help should display admin commands for admins")
         void helpAdmin() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin")).thenReturn(true);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin", true);
 
             command.help(player);
 
-            verify(player, atLeast(10)).sendMessage(anyString());
+            assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(10);
         }
 
         @Test
         @DisplayName("handleHelp should call help for Player sender")
         void handleHelpPlayer() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin", false);
 
             command.handleHelp(player);
 
-            verify(player, atLeast(4)).sendMessage(anyString());
+            assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(4);
         }
     }
 
@@ -1302,7 +1154,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestWorldTypes should filter by input")
         void suggestWorldTypesFilter() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestWorldTypes(player, "ne");
 
             assertThat(suggestions).containsExactly("NETHER");
@@ -1311,7 +1163,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestOptions should filter by input")
         void suggestOptionsFilter() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestOptions(player, "p");
 
             assertThat(suggestions).contains("pvp");
@@ -1320,7 +1172,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestBooleans should filter by input")
         void suggestBooleansFilter() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestBooleans(player, "t");
 
             assertThat(suggestions).containsExactly("true");
@@ -1334,12 +1186,12 @@ class WorldCommandTest {
         @Test
         @DisplayName("startWizard should deny when no permission")
         void startWizardNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.create")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.create", false);
 
             command.startWizard(player);
 
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
     }
 
@@ -1350,7 +1202,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setDifficulty should set difficulty on world and settings")
         void setDifficultySuccess() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1358,65 +1210,65 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setDifficulty(player, "world", "HARD");
 
                 assertThat(settings.getDifficulty()).isEqualTo("HARD");
                 verify(world).setDifficulty(org.bukkit.Difficulty.HARD);
                 verify(mockWorldService).changeSettings(eq("world"), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("setDifficulty should deny when no permission")
         void setDifficultyNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.settings")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.settings", false);
 
             command.setDifficulty(player, "world", "EASY");
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
         @DisplayName("setDifficulty should handle world not found")
         void setDifficultyWorldNotFound() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 bukkit.when(() -> Bukkit.getWorld("unknown")).thenReturn(null);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setDifficulty(player, "unknown", "EASY");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("setDifficulty should handle invalid difficulty level")
         void setDifficultyInvalidLevel() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setDifficulty(player, "world", "IMPOSSIBLE");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("setDifficulty should accept PEACEFUL level")
         void setDifficultyPeaceful() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1424,7 +1276,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setDifficulty(player, "world", "peaceful");
 
@@ -1442,7 +1294,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("addPostCmd should add command when no existing commands")
         void addPostCmdNewCommand() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1451,20 +1303,20 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands(null);
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.addPostCmd(player, "world", new String[]{"say", "hello"});
 
                 assertThat(settings.getPostTeleportCommands()).isEqualTo("say hello");
                 verify(mockWorldService).changeSettings(eq("world"), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("addPostCmd should join an unquoted multi-word command with single spaces and store it exactly")
         void addPostCmdMultiWordCommand() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1473,7 +1325,7 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands(null);
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.addPostCmd(player, "world", new String[]{"say", "hi", "there"});
 
@@ -1485,25 +1337,25 @@ class WorldCommandTest {
         @Test
         @DisplayName("addPostCmd should reject an empty command with the existing invalid-argument message")
         void addPostCmdRejectsEmptyCommand() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.addPostCmd(player, "world", new String[0]);
 
                 verify(mockWorldService, never()).getOrCreateSettings(anyString());
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage("error.invalid_value");
+                assertReply(player, "worlds.error.invalid_value");
             }
         }
 
         @Test
         @DisplayName("addPostCmd should append command when existing commands exist")
         void addPostCmdAppendCommand() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1512,7 +1364,7 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands("say hello");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.addPostCmd(player, "world", new String[]{"gamemode", "survival"});
 
@@ -1524,7 +1376,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("addPostCmd should append to empty string")
         void addPostCmdEmptyExisting() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1533,7 +1385,7 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands("");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.addPostCmd(player, "world", new String[]{"say", "welcome"});
 
@@ -1545,13 +1397,13 @@ class WorldCommandTest {
         @Test
         @DisplayName("addPostCmd should deny when no permission")
         void addPostCmdNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.settings")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.settings", false);
 
             command.addPostCmd(player, "world", new String[]{"say", "hello"});
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
 
         @Test
@@ -1560,25 +1412,25 @@ class WorldCommandTest {
             // The world must resolve as loaded here, so that only the permission check (not the
             // name-format check the two sibling handlers already share with this one) is what
             // stands between the caller and getOrCreateSettings.
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-                when(player.hasPermission("ultiworlds.admin.settings")).thenReturn(false);
+                PlayerMock player = operator();
+                player.addAttachment(framework, "ultiworlds.admin.settings", false);
 
                 command.listPostCmd(player, "world");
 
                 verify(mockWorldService, never()).getOrCreateSettings(anyString());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("listPostCmd should list commands")
         void listPostCmdWithCommands() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1587,19 +1439,19 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands("say hello\ngamemode survival");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.listPostCmd(player, "world");
 
                 // header + 2 command items
-                verify(player, atLeast(3)).sendMessage(anyString());
+                assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(3);
             }
         }
 
         @Test
         @DisplayName("listPostCmd should show empty message when no commands")
         void listPostCmdEmpty() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1608,19 +1460,19 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands(null);
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.listPostCmd(player, "world");
 
                 // header + empty message
-                verify(player, atLeast(2)).sendMessage(anyString());
+                assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(2);
             }
         }
 
         @Test
         @DisplayName("listPostCmd should show empty message when commands is empty string")
         void listPostCmdEmptyString() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1629,18 +1481,18 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands("");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.listPostCmd(player, "world");
 
-                verify(player, atLeast(2)).sendMessage(anyString());
+                assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(2);
             }
         }
 
         @Test
         @DisplayName("listPostCmd should still work for a loaded world whose name predates the wizard's format")
         void listPostCmdAllowsANameOutsideTheWizardFormat() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("legacy.world")).thenReturn(world);
                 when(world.getName()).thenReturn("legacy.world");
@@ -1649,7 +1501,7 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands("say hello");
                 when(mockWorldService.getOrCreateSettings("legacy.world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.listPostCmd(player, "legacy.world");
 
@@ -1660,7 +1512,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("clearPostCmd should clear all commands")
         void clearPostCmdSuccess() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1669,26 +1521,26 @@ class WorldCommandTest {
                 settings.setPostTeleportCommands("say hello\ngamemode survival");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.clearPostCmd(player, "world");
 
                 assertThat(settings.getPostTeleportCommands()).isNull();
                 verify(mockWorldService).changeSettings(eq("world"), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
 
         @Test
         @DisplayName("clearPostCmd should deny when no permission")
         void clearPostCmdNoPermission() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
-            when(player.hasPermission("ultiworlds.admin.settings")).thenReturn(false);
+            PlayerMock player = operator();
+            player.addAttachment(framework, "ultiworlds.admin.settings", false);
 
             command.clearPostCmd(player, "world");
 
             verify(mockWorldService, never()).changeSettings(anyString(), any());
-            verify(player).sendMessage(anyString());
+            assertThat(replies(player)).hasSize(1);
         }
     }
 
@@ -1703,24 +1555,25 @@ class WorldCommandTest {
         @Test
         @DisplayName("handleHelp shows the console the one subcommand it can run")
         void handleHelpConsole() {
-            org.bukkit.command.ConsoleCommandSender sender = mock(org.bukkit.command.ConsoleCommandSender.class);
+            ConsoleCommandSenderMock sender = new ConsoleCommandSenderMock();
 
             command.handleHelp(sender);
 
-            verify(sender).sendMessage("help.header");
-            verify(sender).sendMessage("help.delete_console");
-            verify(sender, times(2)).sendMessage(anyString());
+            assertThat(sender.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.help.header"), sender));
+            assertThat(sender.nextComponentMessage()).isEqualTo(messages.render(messages.key("worlds.help.delete_console"), sender,
+                    Arg.string("seconds", "30")));
+            assertThat(sender.nextComponentMessage()).isNull();
         }
 
         @Test
         @DisplayName("handleHelp tells a sender that is neither a player nor the console it can run none")
         void handleHelpOtherNonPlayer() {
-            org.bukkit.command.BlockCommandSender sender = mock(org.bukkit.command.BlockCommandSender.class);
+            org.bukkit.command.BlockCommandSender sender = mock(org.bukkit.command.BlockCommandSender.class, CALLS_REAL_METHODS);
 
             command.handleHelp(sender);
 
-            verify(sender).sendMessage("world.delete.sender_not_allowed");
-            verify(sender, times(1)).sendMessage(anyString());
+            verify(sender).sendMessage(messages.render(messages.key("worlds.world.delete.sender_not_allowed"), sender));
+            verify(sender, times(1)).sendMessage(any(Component.class));
         }
     }
 
@@ -1731,7 +1584,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption should set difficulty via set command")
         void setWorldOptionDifficultyValid() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1739,7 +1592,7 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "difficulty", "HARD");
 
@@ -1752,7 +1605,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("setWorldOption difficulty should handle invalid value")
         void setWorldOptionDifficultyInvalid() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world = mock(World.class);
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
@@ -1760,12 +1613,12 @@ class WorldCommandTest {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("Admin", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.setWorldOption(player, "world", "difficulty", "INSANE");
 
                 verify(mockWorldService, never()).changeSettings(anyString(), any());
-                verify(player).sendMessage(anyString());
+                assertThat(replies(player)).hasSize(1);
             }
         }
     }
@@ -1777,7 +1630,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestDifficulties should return all difficulty levels")
         void suggestDifficultiesAll() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestDifficulties(player, "");
 
             assertThat(suggestions).containsExactly("PEACEFUL", "EASY", "NORMAL", "HARD");
@@ -1786,7 +1639,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestDifficulties should filter by input")
         void suggestDifficultiesFilter() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestDifficulties(player, "ha");
 
             assertThat(suggestions).containsExactly("HARD");
@@ -1795,7 +1648,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("suggestDifficulties should return empty for no match")
         void suggestDifficultiesNoMatch() {
-            Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            PlayerMock player = operator();
             List<String> suggestions = command.suggestDifficulties(player, "xyz");
 
             assertThat(suggestions).isEmpty();
@@ -1809,7 +1662,7 @@ class WorldCommandTest {
         @Test
         @DisplayName("listWorlds should use world name when display name is null")
         void listWorldsNullDisplayName() {
-            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
                 World world1 = mock(World.class);
                 when(world1.getName()).thenReturn("world");
                 when(world1.getPlayers()).thenReturn(Collections.emptyList());
@@ -1820,11 +1673,11 @@ class WorldCommandTest {
                 settings.setDisplayName(null);
                 when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
 
-                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                PlayerMock player = operator();
 
                 command.listWorlds(player);
 
-                verify(player, atLeast(2)).sendMessage(anyString());
+                assertThat(replies(player)).hasSizeGreaterThanOrEqualTo(2);
             }
         }
     }

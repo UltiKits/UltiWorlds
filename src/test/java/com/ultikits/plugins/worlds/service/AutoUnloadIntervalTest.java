@@ -89,7 +89,9 @@ class AutoUnloadIntervalTest {
         // A module @Range on a bound field makes an out-of-range reload throw from the config reload,
         // aborting the rest of the module's reload instead of keeping the running value.
         assertThat(field.getAnnotation(Range.class)).as("@Range on the bound field").isNull();
-        assertThat(entry.comment()).contains("at least 10 recommended");
+        assertThat(entry.comment()).isEqualTo("{worlds.config.auto_unload.check_interval}");
+        assertThat(com.ultikits.plugins.worlds.i18n.CatalogueText.text("en", "worlds.config.auto_unload.check_interval"))
+                .contains("at least 10 recommended");
         assertThat(entry.previousComments()).contains("Check interval in seconds");
 
         WorldConfig config = mock(WorldConfig.class,

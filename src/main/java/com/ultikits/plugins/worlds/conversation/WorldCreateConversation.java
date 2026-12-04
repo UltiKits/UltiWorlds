@@ -1,7 +1,12 @@
 package com.ultikits.plugins.worlds.conversation;
 
 import com.ultikits.plugins.worlds.service.WorldService;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.scheduling.Scheduler;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.WorldType;
@@ -9,6 +14,7 @@ import org.bukkit.conversations.*;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -39,25 +45,15 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
     private static final String KEY_SEED = "seed";
     
     private final WorldService worldService;
-    private final UltiToolsPlugin ultiPlugin;
+    private final Messages messages;
+    private final Scheduler scheduler;
     private final Plugin plugin;
 
-    public WorldCreateConversation(WorldService worldService, UltiToolsPlugin ultiPlugin) {
+    public WorldCreateConversation(WorldService worldService, Messages messages, Scheduler scheduler) {
         this.worldService = worldService;
-        this.ultiPlugin = ultiPlugin;
+        this.messages = messages;
+        this.scheduler = scheduler;
         this.plugin = Bukkit.getPluginManager().getPlugin("UltiTools");
-    }
-
-    /**
-     * Start the world creation wizard for a player.
-     *
-     * @param player The player to start the wizard for
-     * @param worldService The world service
-     * @param ultiPlugin The plugin instance for i18n
-     */
-    public static void start(Player player, WorldService worldService, UltiToolsPlugin ultiPlugin) {
-        WorldCreateConversation wizard = new WorldCreateConversation(worldService, ultiPlugin);
-        wizard.beginConversation(player);
     }
     
     /**
@@ -74,8 +70,8 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
                 .buildConversation(player);
         
         player.sendMessage("");
-        player.sendMessage(i18n("wizard.header"));
-        player.sendMessage(i18n("wizard.cancel_hint"));
+        messages.send(player, text("wizard.header"));
+        messages.send(player, text("wizard.cancel_hint"));
         player.sendMessage("");
         
         conversation.begin();
@@ -85,9 +81,9 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
     public void conversationAbandoned(ConversationAbandonedEvent event) {
         if (!event.gracefulExit()) {
             if (event.getCanceller() instanceof InactivityConversationCanceller) {
-                event.getContext().getForWhom().sendRawMessage(i18n("wizard.timeout"));
+                send(event.getContext(), "wizard.timeout");
             } else {
-                event.getContext().getForWhom().sendRawMessage(i18n("wizard.cancelled"));
+                send(event.getContext(), "wizard.cancelled");
             }
         }
     }
@@ -99,7 +95,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         public String getPromptText(ConversationContext context) {
-            return i18n("wizard.enter_name");
+            return prompt(context, "wizard.enter_name");
         }
         
         @Override
@@ -115,9 +111,9 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         @Override
         protected String getFailedValidationText(ConversationContext context, String invalidInput) {
             if (!WORLD_NAME_PATTERN.matcher(invalidInput).matches()) {
-                return i18n("wizard.invalid_name");
+                return prompt(context, "wizard.invalid_name");
             }
-            return i18n("wizard.world_exists");
+            return prompt(context, "wizard.world_exists");
         }
         
         @Override
@@ -146,12 +142,8 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         public String getPromptText(ConversationContext context) {
-            StringBuilder sb = new StringBuilder();
-            sb.append(i18n("wizard.select_environment")).append("\n");
-            sb.append("§7[1] §f").append(i18n("environment.normal")).append("\n");
-            sb.append("§7[2] §f").append(i18n("environment.nether")).append("\n");
-            sb.append("§7[3] §f").append(i18n("environment.the_end"));
-            return sb.toString();
+            return prompt(context, "wizard.select_environment", Arg.text("normal", text("environment.normal")),
+                    Arg.text("nether", text("environment.nether")), Arg.text("end", text("environment.the_end")));
         }
         
         @Override
@@ -161,7 +153,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         protected String getFailedValidationText(ConversationContext context, String invalidInput) {
-            return i18n("wizard.invalid_environment");
+            return prompt(context, "wizard.invalid_environment");
         }
         
         @Override
@@ -192,13 +184,9 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         public String getPromptText(ConversationContext context) {
-            StringBuilder sb = new StringBuilder();
-            sb.append(i18n("wizard.select_type")).append("\n");
-            sb.append("§7[1] §f").append(i18n("type.normal")).append("\n");
-            sb.append("§7[2] §f").append(i18n("type.flat")).append("\n");
-            sb.append("§7[3] §f").append(i18n("type.amplified")).append("\n");
-            sb.append("§7[4] §f").append(i18n("type.large_biomes"));
-            return sb.toString();
+            return prompt(context, "wizard.select_type", Arg.text("normal", text("type.normal")),
+                    Arg.text("flat", text("type.flat")), Arg.text("amplified", text("type.amplified")),
+                    Arg.text("large", text("type.large_biomes")));
         }
         
         @Override
@@ -208,7 +196,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         protected String getFailedValidationText(ConversationContext context, String invalidInput) {
-            return i18n("wizard.invalid_type");
+            return prompt(context, "wizard.invalid_type");
         }
         
         @Override
@@ -228,7 +216,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         public String getPromptText(ConversationContext context) {
-            return i18n("wizard.generate_structures") + " §7(y/n)";
+            return prompt(context, "wizard.generate_structures");
         }
         
         @Override
@@ -239,7 +227,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         protected String getFailedValidationText(ConversationContext context, String invalidInput) {
-            return i18n("wizard.invalid_yn");
+            return prompt(context, "wizard.invalid_yn");
         }
         
         @Override
@@ -256,7 +244,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         public String getPromptText(ConversationContext context) {
-            return i18n("wizard.enter_seed");
+            return prompt(context, "wizard.enter_seed");
         }
         
         @Override
@@ -284,18 +272,13 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
             Boolean structures = (Boolean) context.getSessionData(KEY_GENERATE_STRUCTURES);
             String seed = (String) context.getSessionData(KEY_SEED);
             
-            StringBuilder sb = new StringBuilder();
-            sb.append(i18n("wizard.confirm_header")).append("\n");
-            sb.append("§7").append(i18n("wizard.confirm_name")).append(" §f").append(worldName).append("\n");
-            sb.append("§7").append(i18n("wizard.confirm_env")).append(" §f").append(getEnvironmentName(env)).append("\n");
-            sb.append("§7").append(i18n("wizard.confirm_type")).append(" §f").append(getTypeName(type)).append("\n");
-            sb.append("§7").append(i18n("wizard.confirm_structures")).append(" §f")
-                    .append(structures ? i18n("common.yes") : i18n("common.no")).append("\n");
-            sb.append("§7").append(i18n("wizard.confirm_seed")).append(" §f")
-                    .append(seed != null ? seed : i18n("common.random")).append("\n");
-            sb.append("\n").append(i18n("wizard.confirm_question")).append(" §7(y/n)");
-            
-            return sb.toString();
+            return String.join("\n", prompt(context, "wizard.confirm_header"),
+                    prompt(context, "wizard.confirm_name", Arg.string("value", worldName)),
+                    prompt(context, "wizard.confirm_env", Arg.text("value", getEnvironmentName(env))),
+                    prompt(context, "wizard.confirm_type", Arg.text("value", getTypeName(type))),
+                    prompt(context, "wizard.confirm_structures", Arg.text("value", text(structures ? "common.yes" : "common.no"))),
+                    prompt(context, "wizard.confirm_seed", Arg.text("value", seed == null ? text("common.random") : Text.plain(seed))),
+                    "", prompt(context, "wizard.confirm_question"));
         }
         
         @Override
@@ -306,7 +289,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         protected String getFailedValidationText(ConversationContext context, String invalidInput) {
-            return i18n("wizard.invalid_yn");
+            return prompt(context, "wizard.invalid_yn");
         }
         
         @Override
@@ -314,7 +297,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
             if (yesValues.contains(input.toLowerCase())) {
                 return new CreateWorldPrompt();
             }
-            context.getForWhom().sendRawMessage(i18n("wizard.cancelled"));
+            send(context, "wizard.cancelled");
             return Prompt.END_OF_CONVERSATION;
         }
     }
@@ -326,7 +309,7 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         
         @Override
         public String getPromptText(ConversationContext context) {
-            return i18n("wizard.creating");
+            return prompt(context, "wizard.creating");
         }
         
         @Override
@@ -338,22 +321,22 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
             String seed = (String) context.getSessionData(KEY_SEED);
             
             // Schedule creation on main thread
-            Bukkit.getScheduler().runTask(plugin, () -> {
+            scheduler.global().runLater(Duration.ofMillis(50), () -> {
                 try {
-                    World world = worldService.createWorld(worldName, env, type, structures, seed);
-                    if (world != null) {
-                        context.getForWhom().sendRawMessage(i18n("wizard.success").replace("%world%", worldName));
-                        
-                        // Teleport player to new world
+                    var creation = worldService.createWorld(worldName, env, type, structures, seed);
+                    if (creation != null) {
+                        send(context, creation.openedExisting() ? "wizard.opened_existing" : "wizard.success",
+                                Arg.string("world", worldName));
+
                         if (context.getForWhom() instanceof Player) {
                             Player player = (Player) context.getForWhom();
-                            player.teleport(world.getSpawnLocation());
+                            player.teleport(creation.world().getSpawnLocation());
                         }
                     } else {
-                        context.getForWhom().sendRawMessage(i18n("wizard.failed").replace("%world%", worldName));
+                        send(context, "wizard.failed", Arg.string("world", worldName));
                     }
                 } catch (Exception e) {
-                    context.getForWhom().sendRawMessage(i18n("wizard.error").replace("%error%", e.getMessage()));
+                    send(context, "wizard.error", Arg.string("error", String.valueOf(e.getMessage())));
                 }
             });
             
@@ -361,26 +344,39 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
         }
     }
     
-    private String getEnvironmentName(World.Environment env) {
+    private Text getEnvironmentName(World.Environment env) {
         switch (env) {
-            case NORMAL: return i18n("environment.normal");
-            case NETHER: return i18n("environment.nether");
-            case THE_END: return i18n("environment.the_end");
-            default: return env.name();
+            case NORMAL: return text("environment.normal");
+            case NETHER: return text("environment.nether");
+            case THE_END: return text("environment.the_end");
+            default: return Text.plain(env.name());
         }
     }
     
-    private String getTypeName(WorldType type) {
+    private Text getTypeName(WorldType type) {
         switch (type) {
-            case NORMAL: return i18n("type.normal");
-            case FLAT: return i18n("type.flat");
-            case AMPLIFIED: return i18n("type.amplified");
-            case LARGE_BIOMES: return i18n("type.large_biomes");
-            default: return type.name();
+            case NORMAL: return text("type.normal");
+            case FLAT: return text("type.flat");
+            case AMPLIFIED: return text("type.amplified");
+            case LARGE_BIOMES: return text("type.large_biomes");
+            default: return Text.plain(type.name());
         }
     }
     
-    private String i18n(String key) {
-        return ultiPlugin.i18n(key);
+    private Text text(String key, Arg... args) {
+        return Text.of(messages.key("worlds." + key), args);
+    }
+
+    private String prompt(ConversationContext context, String key, Arg... args) {
+        Audience viewer = context.getForWhom() instanceof Audience audience ? audience : Audience.empty();
+        return LegacyComponentSerializer.legacySection().serialize(messages.render(text(key, args), viewer));
+    }
+
+    private void send(ConversationContext context, String key, Arg... args) {
+        if (context.getForWhom() instanceof Audience audience) {
+            messages.send(audience, text(key, args));
+        } else {
+            context.getForWhom().sendRawMessage(prompt(context, key, args));
+        }
     }
 }
