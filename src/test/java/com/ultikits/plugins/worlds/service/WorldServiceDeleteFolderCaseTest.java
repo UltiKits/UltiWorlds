@@ -1,5 +1,6 @@
 package com.ultikits.plugins.worlds.service;
 
+import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.testsupport.SharedSqliteDatabase;
@@ -86,6 +87,7 @@ class WorldServiceDeleteFolderCaseTest {
         when(query.delete()).thenReturn(1);
 
         worldService = new WorldService();
+        inject("messages", UltiWorldsTestHelper.messages());
         inject("config", mockConfig);
         inject("dataOperator", dataOperator);
         inject("plugin", mockPlugin);

@@ -1,11 +1,13 @@
 package com.ultikits.plugins.worlds.service;
 
+import com.ultikits.ultitools.text.Arg;
 import net.kyori.adventure.nbt.BinaryTagIO;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 
 import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.FileVisitResult;
@@ -26,6 +28,21 @@ final class WorldLocations {
 
     WorldLocations(Path index) {
         this.index = index;
+    }
+
+    static final class Rejection extends IOException {
+        final String reason;
+        final Arg[] details;
+
+        Rejection(String reason, Arg... details) {
+            this(reason, null, details);
+        }
+
+        Rejection(String reason, Throwable cause, Arg... details) {
+            super(reason, cause);
+            this.reason = reason;
+            this.details = details;
+        }
     }
 
     record Identity(String name, NamespacedKey key, UUID uuid, World.Environment environment) {
@@ -52,7 +69,7 @@ final class WorldLocations {
         Identity identity = lookup(properties, name);
         if (identity == null && List.of("name", "key", "uuid", "environment").stream()
                 .anyMatch(field -> properties.containsKey(prefix(name) + "." + field))) {
-            throw new IOException("Invalid world location record for " + name);
+            throw new Rejection("invalid_record");
         }
         return identity;
     }
@@ -113,12 +130,12 @@ final class WorldLocations {
         Properties properties = new Properties();
         if (!Files.notExists(index, LinkOption.NOFOLLOW_LINKS)) {
             if (!Files.isRegularFile(index, LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("World location index is not a regular file: " + index);
+                throw new Rejection("index_not_file", Arg.string("path", index.toString()));
             }
             try (var input = Files.newInputStream(index, LinkOption.NOFOLLOW_LINKS)) {
                 properties.load(input);
             } catch (IllegalArgumentException malformed) {
-                throw new IOException("Malformed world location index: " + index, malformed);
+                throw new Rejection("malformed_index", malformed, Arg.string("path", index.toString()));
             }
         }
         return properties;
@@ -192,7 +209,7 @@ final class WorldLocations {
                     ((long) uuid[0] << 32) | Integer.toUnsignedLong(uuid[1]),
                     ((long) uuid[2] << 32) | Integer.toUnsignedLong(uuid[3])));
         } catch (IllegalArgumentException malformed) {
-            throw new IOException("Malformed Paper world metadata: " + metadata, malformed);
+            throw new Rejection("malformed_metadata", malformed, Arg.string("path", metadata.toString()));
         }
     }
 
@@ -215,7 +232,7 @@ final class WorldLocations {
 
     static Identity legacyIdentity(Path level, String name) throws IOException {
         if (!isRealDirectory(level)) {
-            throw new IOException("Main level path or an ancestor is missing or redirected: " + level);
+            throw new Rejection("main_level_unverified", Arg.string("path", level.toString()));
         }
         Path legacy;
         try (var entries = Files.newDirectoryStream(level.getParent(),
@@ -226,27 +243,27 @@ final class WorldLocations {
             }
             legacy = matches.next();
             if (matches.hasNext()) {
-                throw new IOException("Multiple legacy entries match " + name);
+                throw new Rejection("multiple_legacy_entries");
             }
         } catch (DirectoryIteratorException failure) {
             throw failure.getCause();
         }
         String canonicalName = legacy.getFileName().toString();
         if (legacy.equals(level) || !isRealDirectory(legacy) || !isRealFile(legacy.resolve("level.dat"))) {
-            throw new IOException("Not a standalone, unredirected legacy save: " + legacy);
+            throw new Rejection("legacy_save_unverified", Arg.string("path", legacy.toString()));
         }
         NamespacedKey key;
         try {
             key = WorldCreator.name(canonicalName).key();
         } catch (IllegalArgumentException invalid) {
-            throw new IOException("Paper cannot use the legacy name: " + canonicalName, invalid);
+            throw new Rejection("invalid_legacy_name", invalid, Arg.string("name", canonicalName));
         }
         Path dimension = dimensionDirectory(level, key);
         if (dimension == null || !Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("The target dimension already exists or has an invalid key: " + key);
+            throw new Rejection("target_conflict", Arg.string("key", String.valueOf(key)));
         }
         if (!hasRealExistingParent(dimension)) {
-            throw new IOException("The target dimension has a redirected or invalid ancestor: " + dimension);
+            throw new Rejection("target_ancestor_unverified", Arg.string("path", dimension.toString()));
         }
         requireNoMatchingDimension(level.resolve("dimensions"), canonicalName, dimension.getFileName().toString());
         return new Identity(canonicalName, key, legacyUuid(legacy), legacyEnvironment(legacy));
@@ -255,14 +272,16 @@ final class WorldLocations {
     private static UUID legacyUuid(Path legacy) throws IOException {
         Path uid = legacy.resolve("uid.dat");
         if (!isRealFile(uid)) {
-            throw new IOException("Missing or redirected legacy uid.dat: " + uid);
+            throw new Rejection("legacy_uid_unverified", Arg.string("path", uid.toString()));
         }
         try (var input = new DataInputStream(Files.newInputStream(uid, LinkOption.NOFOLLOW_LINKS))) {
             UUID uuid = new UUID(input.readLong(), input.readLong());
             if (input.read() != -1) {
-                throw new IOException("Invalid legacy uid.dat length: " + uid);
+                throw new Rejection("invalid_legacy_uid_length", Arg.string("path", uid.toString()));
             }
             return uuid;
+        } catch (EOFException truncated) {
+            throw new Rejection("invalid_legacy_uid_length", truncated, Arg.string("path", uid.toString()));
         }
     }
 
@@ -281,12 +300,12 @@ final class WorldLocations {
             }
             Path region = index == 0 ? marker : marker.resolve("region");
             if (result != null || !isRealDirectory(region)) {
-                throw new IOException("Ambiguous or redirected legacy terrain layout: " + legacy);
+                throw new Rejection("legacy_terrain_unverified", Arg.string("path", legacy.toString()));
             }
             result = environments[index];
         }
         if (result == null) {
-            throw new IOException("No legacy region directory identifies the environment: " + legacy);
+            throw new Rejection("legacy_environment_unknown", Arg.string("path", legacy.toString()));
         }
         return result;
     }
@@ -296,13 +315,13 @@ final class WorldLocations {
             return;
         }
         if (!isRealDirectory(dimensions)) {
-            throw new IOException("Dimensions tree is not a real directory: " + dimensions);
+            throw new Rejection("dimensions_unverified", Arg.string("path", dimensions.toString()));
         }
         Files.walkFileTree(dimensions, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attributes) throws IOException {
                 if (!path.toRealPath().equals(path)) {
-                    throw new IOException("Redirected directory in the dimensions tree: " + path);
+                    throw new Rejection("dimension_redirected", Arg.string("path", path.toString()));
                 }
                 if (dimensions.relativize(path).getNameCount() >= 2) {
                     requireDifferentName(path);
@@ -321,7 +340,7 @@ final class WorldLocations {
             private void requireDifferentName(Path path) throws IOException {
                 String entry = path.getFileName().toString();
                 if (entry.equalsIgnoreCase(name) || entry.equalsIgnoreCase(keyLeaf)) {
-                    throw new IOException("A same-name entry already exists in the dimensions tree: " + path);
+                    throw new Rejection("dimension_name_conflict", Arg.string("path", path.toString()));
                 }
             }
         });
@@ -332,7 +351,7 @@ final class WorldLocations {
             @Override
             public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attributes) throws IOException {
                 if (!path.toRealPath().equals(path)) {
-                    throw new IOException("Refusing to traverse a redirected world directory: " + path);
+                    throw new Rejection("refused_redirected_traversal", Arg.string("path", path.toString()));
                 }
                 return FileVisitResult.CONTINUE;
             }

@@ -10,6 +10,14 @@ separate world directories. Keep the backup until after checking the migrated da
 3. UltiWorlds records the migrated location only if Paper reports the original UUID and the expected directory under `dimensions/`. If the loaded world does not match, UltiWorlds asks Paper to unload it without saving and logs the reason. In tests with Paper 26.3 build 258 and Paper 1.21.11 `NORMAL` and `NETHER` saves, Paper moved the sibling directory into `<main-save>/dimensions/minecraft/<world-name>` and preserved the UUID, environment and saved marker block.
 4. Verify the UUID, environment and saved terrain in the test copy before upgrading the live server. If import is refused, read the server log and inspect the backup offline. Do not use `/world create` or `/world delete` to import a save. An unloaded world without a verified location record is **not** eligible for deletion, even if it is eligible for import.
 
+If Paper already moved the save before the module could record it, the next load will report that
+there is neither a verified location record nor a legacy sibling save. The module cannot retry that
+import in place. With the server stopped, keep the migrated save and restore the complete pre-upgrade
+world container and matching module data into a separate test copy. Fix the cause in the first error
+(for example, make the module data directory writable if the index could not be stored), then retry
+in that copy and check the UUID and terrain before using it. Do not copy only the old sibling into a
+container that already has the migrated dimension.
+
 ## Custom Messages
 
 Move edited values from the old language catalogue to `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`.

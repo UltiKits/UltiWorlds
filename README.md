@@ -173,6 +173,7 @@ world_isolation:
 
 ### ⚠️ 已知限制
 
+- **已迁移但未记录的世界不会自动重试。** 若日志提示既没有可验证的位置记录，也没有旧版同级存档，请停服并保留当前存档及升级前的备份。用升级前的完整世界容器和对应的模块数据备份新建隔离副本，排除第一次失败的原因后，在副本上按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)重试并核对 UUID 与地形。不要把旧目录混放进已迁移的世界容器，也不要用 `/world create` 或 `/world delete` 修复。
 - **请从真实路径运行服务器。** 服务器目录或任一级上级目录若经符号链接或 Windows junction（目录联接）重定向，世界的创建、加载和删除会被拒绝。Linux 测试覆盖符号链接，目录联接的遍历检查需在 Windows 真机验收。
 - **首次创建世界设置时，新版本用稳定 ID 防止同名重复记录；已有记录不迁移。** 已有记录的 ID 和设置会被保留。
   升级前已经存在的同名重复行不会自动合并或删除，模块仍读取存储返回的第一行；备份数据库并人工核对这些记录，不要假定升级会修复它们。
@@ -265,6 +266,7 @@ world_isolation:
 - Old `lang/` overrides are not imported. Use the [migration table](docs/migration-6x-to-7x.md) to copy your overrides to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` with MiniMessage tags and named arguments, then run `/ul reload UltiWorlds`.
 - An unloaded world cannot be **deleted** without a verified location record. `load_worlds_on_start` and `/world load <name>` can ask Paper 26.3 to import an unrecorded legacy sibling folder, but only with a valid `uid.dat`, a clear environment and no matching entry in `dimensions/`. Back up first and follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
+- **A migrated world without a location record cannot be retried automatically.** If the log reports neither a verified record nor a legacy sibling save, stop the server and keep both the current save and your pre-upgrade backup. Restore the complete pre-upgrade world container and corresponding module data into a separate test copy. Resolve the first failure there, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves) and verify the UUID and terrain. Do not mix an old sibling folder into the migrated container or use `/world create` or `/world delete` as a repair.
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
 - Run the server from its real path. If the server directory or any ancestor is reached through a symbolic link or Windows junction, the module refuses world creation, loading and deletion. Linux tests cover symbolic links; the junction traversal guard requires Windows acceptance testing.
 - Do not move or replace world directories while the server is running. A same-name directory replaced by a third party between unloading and deletion is not protected by the module.
