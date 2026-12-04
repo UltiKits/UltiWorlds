@@ -86,10 +86,9 @@ public final class WorldDeleteConfirmPage extends DeclarativeGui {
             messages.send(viewer(), messages.key("worlds.world.delete.default"));
         } else if (worldService.isDeleteProtected(worldName)) {
             messages.send(viewer(), messages.key("worlds.world.delete.protected"), world);
-        } else if (worldService.deleteWorld(worldName)) {
-            messages.send(viewer(), messages.key("worlds.command.delete.success"), world);
         } else {
-            messages.send(viewer(), messages.key("worlds.command.delete.failed"), world);
+            worldService.deleteWorld(worldName).ifPresentOrElse(success -> messages.send(viewer(), success),
+                    () -> messages.send(viewer(), messages.key("worlds.world.delete.failed")));
         }
     }
 

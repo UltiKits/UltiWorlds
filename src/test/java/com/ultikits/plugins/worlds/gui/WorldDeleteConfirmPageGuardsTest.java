@@ -12,7 +12,9 @@ import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
 import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryAction;
@@ -26,6 +28,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,7 +71,7 @@ class WorldDeleteConfirmPageGuardsTest {
         assertThat(calls.deletions).containsExactly(WORLD);
         click(server, window, OK);
         assertThat(calls.deletions).containsExactly(WORLD);
-        assertReply("worlds.command.delete.success", Arg.string("world", WORLD));
+        assertReply("worlds.world.delete.success", Arg.string("world", WORLD), Arg.string("path", WORLD));
     }
 
     @Test
@@ -112,7 +115,7 @@ class WorldDeleteConfirmPageGuardsTest {
         assertThat(player.hasPermission("ultiworlds.admin.delete")).isTrue();
         click(server, window, OK);
         assertThat(calls.deletions).containsExactly(WORLD);
-        assertReply("worlds.command.delete.success", Arg.string("world", WORLD));
+        assertReply("worlds.world.delete.success", Arg.string("world", WORLD), Arg.string("path", WORLD));
     }
 
     @Test
@@ -122,7 +125,7 @@ class WorldDeleteConfirmPageGuardsTest {
         click(server, window, OK);
         assertThat(calls.deletions).containsExactly(WORLD);
         assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(window.getTopInventory());
-        assertReply("worlds.command.delete.failed", Arg.string("world", WORLD));
+        assertReply("worlds.world.delete.failed");
     }
 
     @Test
@@ -239,9 +242,10 @@ class WorldDeleteConfirmPageGuardsTest {
         }
 
         @Override
-        public boolean deleteWorld(String name) {
+        public Optional<Text> deleteWorld(String name) {
             deletions.add(name);
-            return succeeds;
+            return succeeds ? Optional.of(Text.of(MessageKey.of("ultiworlds", "worlds.world.delete.success"),
+                    Arg.string("world", name), Arg.string("path", name))) : Optional.empty();
         }
     }
 }

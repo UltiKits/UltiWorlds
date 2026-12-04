@@ -74,7 +74,10 @@ public final class DeleteTestStorage implements AutoCloseable {
     public void mount(String name) throws IOException {
         Path worldPath = path(name);
         Files.createDirectories(worldPath.resolve("region"));
-        Files.createFile(worldPath.resolve("region/r.0.0.mca"));
+        Path marker = worldPath.resolve("region/r.0.0.mca");
+        if (Files.notExists(marker)) {
+            Files.createFile(marker);
+        }
         DirectoryWorld world = new DirectoryWorld(name, worldPath);
         server.addWorld(world);
         created.add(world);

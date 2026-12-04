@@ -269,11 +269,8 @@ public class WorldCommand extends BaseCommandExecutor {
         }
 
         messages.send(sender, messages.key("worlds.world.delete.deleting"), Arg.string("world", name));
-        if (worldService.deleteWorld(name)) {
-            messages.send(sender, messages.key("worlds.world.delete.success"), Arg.string("world", name));
-        } else {
-            messages.send(sender, messages.key("worlds.world.delete.failed"));
-        }
+        worldService.deleteWorld(name).ifPresentOrElse(success -> messages.send(sender, success),
+                () -> messages.send(sender, messages.key("worlds.world.delete.failed")));
     }
 
     /**

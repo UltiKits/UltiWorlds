@@ -54,7 +54,7 @@ public class WorldConfig extends AbstractConfigEntity {
      * at {@code /ul reload}. At least 10 seconds is recommended; the old minimum of 10 is no longer
      * enforced.
      * <p>
-     * No code in this module writes {@code worlds.yml}. The comment is a literal, which the framework
+     * The module never writes this entry. The comment is a literal, which the framework
      * writes only when it inserts a missing key, so an existing file keeps the comment it has, byte
      * for byte. The old text is registered in {@code previousComments} so that, should this entry's
      * comment ever become a catalogue token, the old line is recognised as the framework's and the

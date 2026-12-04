@@ -695,9 +695,7 @@ class WorldServiceTest {
         @DisplayName("deleteWorld should refuse a name containing a directory separator")
         void deleteWorldRejectsAnIllegalName() {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-                boolean result = worldService.deleteWorld("bad/name");
-
-                assertThat(result).isFalse();
+                assertThat(worldService.deleteWorld("bad/name")).isEmpty();
                 bukkit.verify(() -> Bukkit.getWorld(anyString()), never());
                 verify(mockDataOperator, never()).query();
             }
@@ -712,9 +710,7 @@ class WorldServiceTest {
 
                 mockQueryReturning(null);
 
-                boolean result = worldService.deleteWorld("old_world");
-
-                assertThat(result).isFalse();
+                assertThat(worldService.deleteWorld("old_world")).isEmpty();
             }
         }
 

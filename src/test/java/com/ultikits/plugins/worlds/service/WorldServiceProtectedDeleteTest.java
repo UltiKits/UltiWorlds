@@ -139,9 +139,7 @@ class WorldServiceProtectedDeleteTest {
             assertThat(worldFolder).exists();
             assertThat(regionFile).exists();
 
-            boolean result = worldService.deleteWorld(worldName);
-
-            assertThat(result).isFalse();
+            assertThat(worldService.deleteWorld(worldName)).isEmpty();
             assertThat(worldFolder).exists();
             assertThat(regionFile).exists();
             // The settings row is kept too -- a refusal removes nothing at all.
@@ -161,7 +159,7 @@ class WorldServiceProtectedDeleteTest {
             stubQueryChain();
             String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("zh", "worlds.log.delete.refused_protected").replace("<world>", "world_nether");
 
-            assertThat(worldService.deleteWorld("world_nether")).isFalse();
+            assertThat(worldService.deleteWorld("world_nether")).isEmpty();
 
             verify(UltiWorldsTestHelper.getMockLogger()).warn(expected);
         }
@@ -175,9 +173,7 @@ class WorldServiceProtectedDeleteTest {
             when(mockConfig.getProtectedWorlds()).thenReturn(Arrays.asList("world_nether"));
             stubQueryChain();
 
-            boolean result = worldService.deleteWorld("WORLD_Nether");
-
-            assertThat(result).isFalse();
+            assertThat(worldService.deleteWorld("WORLD_Nether")).isEmpty();
             // Refused before anything was looked up or removed. Bukkit resolves a world name
             // case-insensitively and a case-insensitive filesystem resolves the folder the same
             // way, so an exact-match guard here would be bypassable by typing the name in a
@@ -196,9 +192,7 @@ class WorldServiceProtectedDeleteTest {
             when(mockConfig.getProtectedWorlds()).thenReturn(Collections.<String>emptyList());
             stubQueryChain();
 
-            boolean result = worldService.deleteWorld("world");
-
-            assertThat(result).isFalse();
+            assertThat(worldService.deleteWorld("world")).isEmpty();
             bukkit.verify(() -> Bukkit.getWorld(anyString()), never());
             verify(mockDataOperator, never()).query();
         }
@@ -275,37 +269,4 @@ class WorldServiceProtectedDeleteTest {
             bukkit.verify(() -> Bukkit.unloadWorld(emptyWorld, true));
         }
     }
-
-    @Test
-    @DisplayName("a protected world's data survives deleting an unprotected link that points at it")
-    void aProtectedWorldsDataSurvivesDeletingALinkToIt() throws IOException {
-        File guarded = createWorldFolderWithContent("p17_guarded_");
-        File backdoor = new File(guarded.getParentFile(), "p17backdoor" + System.nanoTime());
-        Files.createSymbolicLink(backdoor.toPath(), guarded.toPath());
-
-        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
-            when(mockConfig.getDefaultWorld()).thenReturn("world");
-            when(mockConfig.getProtectedWorlds()).thenReturn(Arrays.asList(guarded.getName()));
-            bukkit.when(() -> Bukkit.getWorld(backdoor.getName())).thenReturn(null);
-            bukkit.when(Bukkit::getWorldContainer).thenReturn(guarded.getParentFile());
-            stubQueryChain();
-
-            worldService.deleteWorld(backdoor.getName());
-
-            // `protected_worlds` is a list of names, and a link's name is not the name of what it
-            // points at, so a name-based guard cannot see this one coming however it is spelled.
-            // It does not have to: a deletion that never traverses a link cannot reach the
-            // protected world's data under any name. Resolving the link and re-checking the guard
-            // would close this one path and leave every link to an UNprotected world still
-            // destructive, which is the same defect with a smaller audience.
-            assertThat(guarded).exists();
-            assertThat(new File(new File(guarded, "region"), "r.0.0.mca")).exists();
-        } finally {
-            backdoor.delete();
-            deleteRecursively(guarded);
-        }
-    }
-
-
-
 }

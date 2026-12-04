@@ -1,6 +1,8 @@
 package com.ultikits.plugins.worlds.paper;
 
 import com.ultikits.ultitools.UltiTools;
+import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
+import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.utils.ItemStackUtils;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.text.Component;
@@ -9,9 +11,11 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -22,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
@@ -136,12 +141,36 @@ public final class WorldsPaperProbe extends JavaPlugin {
         World reloaded = Bukkit.getWorld(WORLD);
         require(reloaded != null && uuid.equals(reloaded.getUID()), "reloaded world UUID");
         require(reloaded.getBlockAt(0, 90, 0).getType() == Material.DIAMOND_BLOCK, "reloaded block data");
-        require(Boolean.TRUE.equals(unload.invoke(service, WORLD, true)), "unload before mapped deletion");
+        var config = (AbstractConfigEntity) serviceType.getMethod("getConfig").invoke(service);
+        config.getClass().getMethod("setLoadWorldsOnStart", List.class).invoke(config, List.of(LEGACY_STARTUP, WORLD));
+        config.saveOperatorChange("load_worlds_on_start");
+        var settingsType = module.getClass().getClassLoader().loadClass("com.ultikits.plugins.worlds.entity.WorldSettings");
+        var settings = (DataOperator<?>) module.getClass().getMethod("getDataOperator", Class.class).invoke(module, settingsType);
+        require(settings.query().where("world_name").eq(WORLD).first() != null, "managed world has a settings row");
+        Path index = moduleDirectory().resolve("world-locations.properties");
+        require(Files.readString(index).contains(WORLD + ".name="), "managed world has a location record");
+
+        Path marker = storage.resolve("world-probe.marker");
+        byte[] original = {19, 21, 26};
+        Files.write(marker, original, StandardOpenOption.CREATE_NEW);
+        reloaded.getBlockAt(0, 90, 0).setType(Material.EMERALD_BLOCK, false);
         dispatchConsole("world delete " + WORLD);
-        require(Bukkit.getWorld(WORLD) == null && Files.isDirectory(storage), "first request leaves the unloaded world intact");
+        require(Bukkit.getWorld(WORLD) == reloaded, "first request does not unload the world");
         dispatchConsole("world delete " + WORLD);
-        require(Bukkit.getWorld(WORLD) == null && Files.notExists(storage), "exact world directory is gone");
+        require(Bukkit.getWorld(WORLD) == null && Files.isDirectory(storage), "confirmed removal unloads and keeps the directory");
+        require(Arrays.equals(Files.readAllBytes(marker), original), "non-Paper save bytes are unchanged");
+        require(settings.query().where("world_name").eq(WORLD).first() == null, "world settings row removed");
+        require(!Files.readString(index).contains(WORLD + "."), "world location removed");
+        var startupConfig = YamlConfiguration.loadConfiguration(moduleDirectory().resolve("config/worlds.yml").toFile());
+        require(startupConfig.getStringList("load_worlds_on_start").equals(List.of(LEGACY_STARTUP)), "world removed from persisted startup list only");
         require(Files.isDirectory(getServer().getLevelDirectory()), "main world directory was preserved");
+
+        World reopened = new WorldCreator(WORLD).type(WorldType.FLAT).generateStructures(false).seed(77).createWorld();
+        require(reopened != null && uuid.equals(reopened.getUID()), "retained save opens with its original UUID");
+        require(storage.equals(reopened.getWorldPath().toAbsolutePath().normalize()), "reopened the exact retained path");
+        require(reopened.getBlockAt(0, 90, 0).getType() == Material.EMERALD_BLOCK, "confirmed removal saved the last block change");
+        require(Bukkit.unloadWorld(reopened, true), "unload the reopened save");
+        getLogger().info("WorldProbe confirmed removal retained " + storage);
         verifyLegacyWorldStorage(serviceType, service, LEGACY_EXPLICIT, World.Environment.NETHER, LEGACY_NETHER_UUID, false);
     }
 

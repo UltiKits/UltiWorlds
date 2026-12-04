@@ -1,7 +1,9 @@
 package com.ultikits.plugins.worlds.commands;
 
 import com.ultikits.plugins.worlds.UltiWorlds;
+import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
 import com.ultikits.plugins.worlds.config.WorldConfig;
+import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.plugins.worlds.testsupport.DeleteTestStorage;
 import com.ultikits.ultitools.UltiTools;
@@ -84,8 +86,67 @@ class WorldCommandConsoleDeleteTest {
     @Test
     void theFirstRequestDeletesNothing() {
         request(WORLD);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
         assertThat(console.lines).containsExactly(confirmation(WORLD));
+    }
+
+    @Test
+    void aConfirmedRemovalLeavesEverySaveByteAndReportsThePaperPath() throws IOException {
+        Path region = path(WORLD).resolve("region/r.0.0.mca");
+        byte[] saved = {19, 21, 26};
+        Files.write(region, saved);
+
+        request(WORLD);
+        request(WORLD);
+
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(path(WORLD)).isDirectory();
+        assertThat(Files.readAllBytes(region)).isEqualTo(saved);
+        assertThat(console.lines.getLast()).isEqualTo("World " + WORLD
+                + " was unloaded and removed from UltiWorlds management. The save remains at " + path(WORLD)
+                + ". To delete it permanently, stop the server and remove that directory manually.");
+    }
+
+    @Test
+    void aConfirmedRemovalReportsThePaperPathInChinese() {
+        UltiTools.getInstance().getConfig().set("language", "zh");
+
+        request(WORLD);
+        request(WORLD);
+
+        assertUnloadedWithSave();
+        assertThat(console.lines.getLast()).isEqualTo("世界 " + WORLD
+                + " 已卸载并移出 UltiWorlds 管理。存档仍在 " + path(WORLD) + "。如需彻底删除，请停服后手动删除该目录。");
+    }
+
+    @Test
+    void restartingWithThePersistedConfigDoesNotLoadTheRemovedWorld() throws Exception {
+        config.setLoadWorldsOnStart(List.of(WORLD, OTHER, "SCRATCHW"));
+        config.saveOperatorChange("load_worlds_on_start");
+        var plugin = config.getUltiToolsPlugin();
+        var database = plugin.getDataOperator(WorldSettings.class);
+        var index = Path.of(plugin.getResourceFolderPath(), "world-locations.properties");
+        assertThat(worlds.loadWorld(WORLD)).isTrue();
+        assertThat(Files.readString(index)).contains(WORLD + ".name=" + WORLD);
+        worlds.getOrCreateSettings(WORLD);
+        worlds.getOrCreateSettings(OTHER);
+
+        request(WORLD);
+        request(WORLD);
+
+        WorldConfig restartedConfig = new WorldConfig(config.getConfigFilePath());
+        restartedConfig.init(plugin);
+        assertThat(restartedConfig.getLoadWorldsOnStart()).containsExactly(OTHER);
+        WorldService restarted = new WorldService();
+        UltiWorldsTestHelper.setField(restarted, "plugin", plugin);
+        UltiWorldsTestHelper.setField(restarted, "messages", messages);
+        UltiWorldsTestHelper.setField(restarted, "config", restartedConfig);
+        restarted.init();
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(server.getWorld(OTHER)).isNotNull();
+        assertThat(database.getAll()).extracting(WorldSettings::getWorldName).contains(OTHER).doesNotContain(WORLD);
+        assertThat(Files.readString(index)).doesNotContain(WORLD + ".name=");
     }
 
     @ParameterizedTest
@@ -94,8 +155,9 @@ class WorldCommandConsoleDeleteTest {
         request(WORLD);
         storage.advanceMillis(elapsed);
         request(WORLD);
-        assertThat(path(WORLD)).doesNotExist();
-        assertThat(console.lines).containsExactly(confirmation(WORLD), message("deleting", WORLD), message("success", WORLD));
+        assertUnloadedWithSave();
+        assertThat(console.lines).containsExactly(confirmation(WORLD), message("deleting", WORLD),
+                deleteReply("success", Arg.string("world", WORLD), Arg.string("path", path(WORLD).toString())));
     }
 
     @Test
@@ -103,26 +165,28 @@ class WorldCommandConsoleDeleteTest {
         request(WORLD);
         storage.advanceMillis(30_001);
         request(WORLD);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(path(WORLD)).isDirectory();
         assertThat(console.lines).containsExactly(confirmation(WORLD), confirmation(WORLD));
         storage.advanceMillis(10_000);
         request(WORLD);
-        assertThat(path(WORLD)).doesNotExist();
+        assertUnloadedWithSave();
     }
 
     @Test
     void aRepeatAfterAnInModuleDeletionDeletesNothing() throws IOException {
         request(WORLD);
-        assertThat(worlds.deleteWorld(WORLD)).isTrue();
+        assertThat(worlds.deleteWorld(WORLD)).isPresent();
         mount(WORLD);
         Path marker = Files.createFile(path(WORLD).resolve("replacement.marker"));
         storage.advanceMillis(5_000);
         request(WORLD);
         assertThat(marker).isRegularFile();
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(console.lines).containsExactly(confirmation(WORLD), message("invalidated", WORLD), confirmation(WORLD));
         storage.advanceMillis(5_000);
         request(WORLD);
-        assertThat(path(WORLD)).doesNotExist();
+        assertUnloadedWithSave();
     }
 
     @Test
@@ -143,7 +207,8 @@ class WorldCommandConsoleDeleteTest {
         assertThat(path(OTHER)).isDirectory();
         storage.advanceMillis(5_000);
         request(WORLD);
-        assertThat(path(WORLD)).doesNotExist();
+        assertUnloadedWithSave();
+        assertThat(server.getWorld(OTHER)).isNotNull();
         assertThat(path(OTHER)).isDirectory();
     }
 
@@ -187,7 +252,7 @@ class WorldCommandConsoleDeleteTest {
         request(WORLD);
         storage.advanceMillis(1_000);
         request(WORLD);
-        assertThat(path(WORLD)).doesNotExist();
+        assertUnloadedWithSave();
         console.lines.clear();
         storage.advanceMillis(1_000);
         request(WORLD);
@@ -199,7 +264,7 @@ class WorldCommandConsoleDeleteTest {
         request(WORLD);
         storage.advanceMillis(1_000);
         request(WORLD);
-        assertThat(path(WORLD)).doesNotExist();
+        assertUnloadedWithSave();
         mount(WORLD);
         console.lines.clear();
         storage.advanceMillis(1_000);
@@ -261,6 +326,11 @@ class WorldCommandConsoleDeleteTest {
 
     private Path path(String name) {
         return storage.path(name);
+    }
+
+    private void assertUnloadedWithSave() {
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertThat(path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
     }
 
     private void mount(String name) throws IOException {

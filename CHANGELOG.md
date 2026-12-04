@@ -10,14 +10,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Migrates to UltiTools-API 7.1.0 (`api-version: 710`) on Paper 26.3 and Java 25. Copy custom `lang/` values to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` using the [MiniMessage migration table](docs/migration-6x-to-7x.md).
   / 迁移到 UltiTools-API 7.1.0，需要 Paper 26.3 和 Java 25；按文案对照表手动迁移旧 `lang/` 的自定义值。
-- Delete uses Paper's reported directory and keeps settings unless that directory is gone. Unloaded worlds without a verified location record cannot be deleted, and same-name entries in both layouts are refused. Incomplete deletion reports that settings were kept and logs the reason.
-  / 只删除 Paper 报告的准确目录，确认目录消失后才清除设置；升级前已卸载且无位置记录或新旧布局同名的存档需服主备份并人工检查。
-- `/world create` refuses to migrate an old-layout directory implicitly. Do not move or replace a running server's world directories: the module does not defend against same-name replacements between unloading and deletion.
-  / `/world create` 不会顺带迁移旧存档。请勿在服务器运行期间移动或替换世界目录；模块不防御卸载至删除之间的第三方同名目录替换。
+- `/world delete` and the GUI confirmation now save and unload the world, remove its startup entry, settings and location record, and report Paper's actual save path. They never delete save files: Paper has no world-deletion API and recursive deletion cannot be undone. Stop the server and back up before manually removing the reported directory. The command, permission, confirmation rules and protected-world checks are unchanged.
+  / `/world delete` 和 GUI 确认改为保存并卸载、移除启动加载项、设置和位置记录，并报告 Paper 的实际存档路径。Paper 没有删除世界的 API，递归删除不可撤回，因此不删除存档。如需彻底删除，请停服备份后手动删除报告的目录。命令、权限、确认流程和世界保护规则不变。
+- `/world create` and `/world delete` do not implicitly import an old-layout save.
+  / `/world create` 和 `/world delete` 都不会顺带导入旧存档。
 - `load_worlds_on_start` and `/world load` can ask Paper 26.3 to import an unrecorded 6.x sibling save with a valid `uid.dat`, an unambiguous environment and no same-name dimension. UltiWorlds records it only after checking the UUID and Paper's reported destination. The [migration guide](docs/migration-6x-to-7x.md#legacy-world-saves) describes the checks.
   / `load_worlds_on_start` 和 `/world load` 可加载符合条件的 6.x 同级存档。Paper 迁移，UltiWorlds 核对 UUID 和目标目录后才记录。删除不能触发导入。
-- Use a real server path: a linked server directory or ancestor blocks create, load and delete. The Windows junction traversal check needs Windows acceptance testing; Linux tests cover symbolic links.
-  / 请使用真实服务器路径：服务器目录或上级目录是链接时拒绝创建、加载和删除。Linux 测试覆盖符号链接；目录联接遍历检查需在 Windows 验收。
+- Use a real server path: storage identity checks for create, load and import still reject redirected paths.
+  / 请使用真实服务器路径：创建、加载和导入的存档身份检查仍拒绝重定向的路径。
 - Back up isolated inventory data before upgrading: 6.x cannot read items newly saved by 7.x.
   / 升级前备份隔离背包数据：6.x 无法读回 7.x 新写入的物品数据。
 - From the console, named player-only commands such as `world list` now return `Unknown command, please enter /world help for help` followed by delete-only help, instead of the old in-game-only reply. Bare `world` and local-console delete confirmation are unchanged.

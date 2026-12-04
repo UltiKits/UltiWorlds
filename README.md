@@ -25,7 +25,8 @@ Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
 - 旧 `lang/` 自定义文案不会自动导入。按[文案对照表](docs/migration-6x-to-7x.md)把自定义值抄进
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`，改用 MiniMessage 标签和命名参数，再运行 `/ul reload UltiWorlds`。
 - `load_worlds_on_start` 和 `/world load <name>` 可让 Paper 26.3 导入主存档同级的 6.x 存档。必须有有效的 `uid.dat`、能明确辨认维度类型，且 `dimensions/` 下无同名条目。Paper 负责迁移；模块验证迁移后的目录和 UUID 后才记录。请按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)先备份并在副本上验证。
-- 无可验证位置记录的卸载世界不能通过 `/world delete` 删除；`/world create` 也不会代替导入。新旧布局同名或环境不明确时，请离线检查备份，不要绕过拒绝。
+- **7.x 的 `/world delete` 不再删除存档。** 玩家在确认页点 `OK`，或本机控制台在 30 秒内重复命令后，Paper 保存并卸载世界；UltiWorlds 清除启动加载项、世界设置和位置记录。成功提示和控制台日志会给出 Paper 报告的实际目录。服务端没有删除世界的 API，递归删除不可撤回；若确需彻底删除，请先停服并备份，再手动删除报告的目录。
+- `/world create` 和 `/world delete` 都不会代替导入。新旧布局同名或环境不明确时，请离线检查备份，不要绕过拒绝。
 - 升级前备份隔离背包数据库。7.x 写出的物品数据不能由 6.x 读取，回退时需要升级前的备份。
 
 ### ✨ 功能特性
@@ -35,7 +36,7 @@ Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
 - **世界创建** - 支持多种环境类型（主世界/下界/末地）和地形类型（标准/超平坦/放大化/巨型生物群系）
 - **创建向导** - 交互式对话引导，60秒超时保护
 - **世界加载/卸载** - 动态加载和卸载世界，节省服务器资源
-- **世界删除** - 安全删除世界（包含确认机制）
+- **移出世界管理** - 经确认后保存并卸载，保留存档
 - **自动卸载** - 空世界自动卸载，可配置等待时间；检查间隔 `auto_unload.check_interval`（秒）可取 1 到 107374182，建议至少 10 秒，`/ul reload` 即可生效
 
 #### 🚀 传送系统
@@ -77,7 +78,7 @@ Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
 | `/world info [世界]` | `ultiworlds.use` | 查看世界的全部设置（省略时为当前世界） |
 | `/world wizard` | `ultiworlds.admin.create` | 启动创建向导 |
 | `/world create <名称> [类型]` | `ultiworlds.admin.create` | 创建世界 |
-| `/world delete <世界>` | `ultiworlds.admin.delete` | 删除世界 |
+| `/world delete <世界>` | `ultiworlds.admin.delete` | 保存、卸载并移出管理；保留存档 |
 | `/world load <世界>` | `ultiworlds.admin.load` | 加载世界 |
 | `/world unload <世界>` | `ultiworlds.admin.unload` | 卸载世界 |
 | `/world setspawn` | `ultiworlds.admin.setspawn` | 设置世界出生点 |
@@ -158,7 +159,7 @@ world_isolation:
 | `ultiworlds.use` | 基础使用权限 |
 | `ultiworlds.admin` | 管理员权限（包含所有子权限） |
 | `ultiworlds.admin.create` | 创建世界 |
-| `ultiworlds.admin.delete` | 删除世界 |
+| `ultiworlds.admin.delete` | 保存、卸载并移出管理（不删存档） |
 | `ultiworlds.admin.load` | 加载世界 |
 | `ultiworlds.admin.unload` | 卸载世界 |
 | `ultiworlds.admin.setspawn` | 设置出生点 |
@@ -174,7 +175,7 @@ world_isolation:
 ### ⚠️ 已知限制
 
 - **已迁移但未记录的世界不会自动重试。** 若日志提示既没有可验证的位置记录，也没有旧版同级存档，请停服并保留当前存档及升级前的备份。用升级前的完整世界容器和对应的模块数据备份新建隔离副本，排除第一次失败的原因后，在副本上按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)重试并核对 UUID 与地形。不要把旧目录混放进已迁移的世界容器，也不要用 `/world create` 或 `/world delete` 修复。
-- **请从真实路径运行服务器。** 服务器目录或任一级上级目录若经符号链接或 Windows junction（目录联接）重定向，世界的创建、加载和删除会被拒绝。Linux 测试覆盖符号链接，目录联接的遍历检查需在 Windows 真机验收。
+- **请从真实路径运行服务器。** 创建、加载或导入存档时，若存档路径或上级目录经符号链接或 Windows junction（目录联接）重定向，模块的存档身份检查会拒绝。移出已加载世界不遍历存档目录。
 - **首次创建世界设置时，新版本用稳定 ID 防止同名重复记录；已有记录不迁移。** 已有记录的 ID 和设置会被保留。
   升级前已经存在的同名重复行不会自动合并或删除，模块仍读取存储返回的第一行；备份数据库并人工核对这些记录，不要假定升级会修复它们。
   共享数据库的服务器应全部升级后再并发初始化此前没有设置行的世界；旧版本仍可能用随机 ID 插入重复行。
@@ -202,7 +203,7 @@ world_isolation:
 - **World Creation** - Multiple environment types (Normal/Nether/End) and terrain types (Normal/Flat/Amplified/Large Biomes)
 - **Creation Wizard** - Interactive dialog with 60-second timeout protection
 - **Load/Unload** - Dynamic world loading/unloading to save server resources
-- **World Deletion** - Safe world deletion with confirmation
+- **World Removal** - Save and unload with confirmation; keep the save on disk
 - **Auto-Unload** - Automatic unloading of empty worlds with configurable delay; the check interval `auto_unload.check_interval` (seconds) accepts 1 to 107374182, at least 10 seconds is recommended, and `/ul reload` applies a change
 
 #### 🚀 Teleportation System
@@ -243,7 +244,7 @@ world_isolation:
 | `/world info [world]` | `ultiworlds.use` | View all of a world's settings (the current world when omitted) |
 | `/world wizard` | `ultiworlds.admin.create` | Start creation wizard |
 | `/world create <name> [type]` | `ultiworlds.admin.create` | Create world |
-| `/world delete <world>` | `ultiworlds.admin.delete` | Delete world |
+| `/world delete <world>` | `ultiworlds.admin.delete` | Save, unload and remove from management; keep the save |
 | `/world load <world>` | `ultiworlds.admin.load` | Load world |
 | `/world unload <world>` | `ultiworlds.admin.unload` | Unload world |
 | `/world setspawn` | `ultiworlds.admin.setspawn` | Set world spawn |
@@ -265,11 +266,11 @@ world_isolation:
 
 - Old `lang/` overrides are not imported. Use the [migration table](docs/migration-6x-to-7x.md) to copy your overrides to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` with MiniMessage tags and named arguments, then run `/ul reload UltiWorlds`.
-- An unloaded world cannot be **deleted** without a verified location record. `load_worlds_on_start` and `/world load <name>` can ask Paper 26.3 to import an unrecorded legacy sibling folder, but only with a valid `uid.dat`, a clear environment and no matching entry in `dimensions/`. Back up first and follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
+- **In 7.x, `/world delete` does not delete save files.** After the player clicks `OK` or the local console repeats the command within 30 seconds, Paper saves and unloads the world. UltiWorlds removes the startup entry, world settings and location record. The reply and server log give Paper's actual save path. Paper has no API to delete a world, and recursive deletion cannot be undone. If permanent deletion is intended, stop the server, take a backup and remove the reported directory manually.
+- `load_worlds_on_start` and `/world load <name>` can ask Paper 26.3 to import an unrecorded legacy sibling folder, but only with a valid `uid.dat`, a clear environment and no matching entry in `dimensions/`. Back up first and follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
 - **A migrated world without a location record cannot be retried automatically.** If the log reports neither a verified record nor a legacy sibling save, stop the server and keep both the current save and your pre-upgrade backup. Restore the complete pre-upgrade world container and corresponding module data into a separate test copy. Resolve the first failure there, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves) and verify the UUID and terrain. Do not mix an old sibling folder into the migrated container or use `/world create` or `/world delete` as a repair.
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
-- Run the server from its real path. If the server directory or any ancestor is reached through a symbolic link or Windows junction, the module refuses world creation, loading and deletion. Linux tests cover symbolic links; the junction traversal guard requires Windows acceptance testing.
-- Do not move or replace world directories while the server is running. A same-name directory replaced by a third party between unloading and deletion is not protected by the module.
+- Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. Removing an already loaded world does not traverse its directory.
 - Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 
 - **First creation of world settings uses a stable ID to prevent same-name duplicate rows; existing rows are not migrated.**

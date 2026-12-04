@@ -8,7 +8,7 @@ separate world directories. Keep the backup until after checking the migrated da
 1. Start the upgraded server with the original `load_worlds_on_start` list, or run `/world load <name>` in game for a world not in that list. Both routes use the same import checks.
 2. UltiWorlds accepts an unrecorded 6.x save only if it finds one same-name sibling of the main save with `level.dat`, a valid `uid.dat` and one recognizable region layout: `region/` (overworld), `DIM-1/region/` (Nether) or `DIM1/region/` (End). Mixed layouts or a same-name entry in `dimensions/` are refused. The module asks Paper to load the world; it does not move or delete the old directory itself.
 3. UltiWorlds records the migrated location only if Paper reports the original UUID and the expected directory under `dimensions/`. If the loaded world does not match, UltiWorlds asks Paper to unload it without saving and logs the reason. In tests with Paper 26.3 build 258 and Paper 1.21.11 `NORMAL` and `NETHER` saves, Paper moved the sibling directory into `<main-save>/dimensions/minecraft/<world-name>` and preserved the UUID, environment and saved marker block.
-4. Verify the UUID, environment and saved terrain in the test copy before upgrading the live server. If import is refused, read the server log and inspect the backup offline. Do not use `/world create` or `/world delete` to import a save. An unloaded world without a verified location record is **not** eligible for deletion, even if it is eligible for import.
+4. Verify the UUID, environment and saved terrain in the test copy before upgrading the live server. If import is refused, read the server log and inspect the backup offline. Do not use `/world create` or `/world delete` to import a save.
 
 If Paper already moved the save before the module could record it, the next load will report that
 there is neither a verified location record nor a legacy sibling save. The module cannot retry that
@@ -18,6 +18,20 @@ world container and matching module data into a separate test copy. Fix the caus
 in that copy and check the UUID and terrain before using it. Do not copy only the old sibling into a
 container that already has the migrated dimension.
 
+## World Removal No Longer Deletes Saves
+
+In 7.x, `/world delete <name>` and its confirmation menu ask Paper to save and unload the world,
+then remove its entry in `load_worlds_on_start`, settings row and location record. Names, permission,
+confirmation rules and built-in or protected-world refusals are unchanged. An already unloaded world
+can be reopened for removal only from a verified location record; removal does not trigger legacy import.
+
+The save remains on disk at the path named in the reply and server log. Paper has no API for deleting
+worlds, and recursive deletion cannot be undone. If permanent deletion is intended, stop the server,
+back up the world, and manually remove the directory reported by Paper. Removing a world also removes
+its location record, so `/world load` alone cannot reopen the retained modern save. To manage it again,
+first load the existing save with a Paper world loader using the original dimension key and environment,
+then use `/world load <name>` while it is loaded to register it with UltiWorlds again.
+
 ## Custom Messages
 
 Move edited values from the old language catalogue to `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`.
@@ -25,9 +39,10 @@ Use the new key and named arguments shown in `src/main/resources/messages/`, con
 The old `lang/` files are not imported. Back up module and world data before upgrading.
 There are no replacement keys for `log.environment.*` (folder-name inference) or
 `log.delete.symbolic_link`, `log.delete.link_remove_failed` and `log.delete.folder_remove_failed`
-(the old link-removal diagnostics). Do not copy custom values for those keys. The bilingual
-`worlds.command.delete.failed` and `worlds.world.delete.failed` replies now say that deletion did not
-complete and that settings were kept; the server warning includes the cause.
+(the old link-removal diagnostics). Do not copy custom values for those keys. Both senders now use
+`worlds.world.delete.success` and `worlds.world.delete.failed`; don't copy the old `command.delete.*`
+success or failure overrides. Update any removal text that mentioned deleting files. The success
+message takes `<world>` and `<path>` and describes what was retained, not what was deleted.
 
 UltiTools-API 7.1.0 hides named player-only commands such as `world list` from the server console.
 Those commands still cannot run from the console. On Paper the framework replies
@@ -38,8 +53,8 @@ requires a repeat from the local console.
 | New key | Old Chinese text | Old English text |
 | --- | --- | --- |
 | `worlds.command.delete.cancelled` | §e已取消删除操作 | §eDelete operation cancelled |
-| `worlds.command.delete.failed` | §c删除世界 %world% 失败 | §cFailed to delete world %world% |
-| `worlds.command.delete.success` | §a世界 %world% 已删除 | §aWorld %world% has been deleted |
+| Removed: `command.delete.failed` (now `worlds.world.delete.failed`) | §c删除世界 %world% 失败 | §cFailed to delete world %world% |
+| Removed: `command.delete.success` (now `worlds.world.delete.success`) | §a世界 %world% 已删除 | §aWorld %world% has been deleted |
 | `worlds.command.description` | 世界管理系统 | World management |
 | `worlds.command.help.difficulty` | §e/world difficulty <世界> <难度> §7- 设置世界难度 | §e/world difficulty <world> <level> §7- Set world difficulty |
 | `worlds.command.help.postcmd` | §e/world postcmd <世界> <add\|list\|clear> §7- 管理传送后命令 | §e/world postcmd <world> <add\|list\|clear> §7- Manage post-TP commands |

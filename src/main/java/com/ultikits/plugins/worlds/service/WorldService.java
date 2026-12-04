@@ -723,11 +723,14 @@ public class WorldService {
 
     public boolean hasRecordedWorld(String name) {
         try {
-            return recordedWorld(name) != null || refuseDeletion(name, "no_record");
+            if (recordedWorld(name) != null) {
+                return true;
+            }
+            refuseDeletion(name, "no_record");
         } catch (IOException failure) {
             logDeletionFailure(name, failure);
-            return false;
         }
+        return false;
     }
 
     public List<String> recordedWorldNames() {
@@ -882,15 +885,15 @@ public class WorldService {
     }
     
     /**
-     * Unload and remove only the exact directory Paper reported for the world.
+     * Save, unload and remove the world from this module's management, leaving its save in place.
      */
-    public boolean deleteWorld(String name) {
+    public Optional<Text> deleteWorld(String name) {
         if (!isFilesystemSafeWorldName(name)) {
             return refuseDeletion(name, "invalid_name");
         }
         if (isDeleteProtected(name)) {
             plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.delete.refused_protected"), Arg.string("world", name)));
-            return false;
+            return Optional.empty();
         }
         deleteConfirmationWindow.invalidate(name);
 
@@ -902,106 +905,67 @@ public class WorldService {
             if (world == null) {
                 return refuseDeletion(name, "no_verified_world");
             }
-            if (isDeleteProtected(world.getName())) {
-                return refuseDeletion(name, "canonical_name_protected");
-            }
             String canonicalName = world.getName();
-            Path directory = deletableDirectory(world);
-            if (directory == null) {
-                return false;
+            Path directory = world.getWorldFolder().toPath().toAbsolutePath().normalize();
+            NamespacedKey key = world.getKey();
+            if (isDeleteProtected(canonicalName) || levelDirectory().equals(directory)
+                    || NamespacedKey.minecraft("overworld").equals(key) || NamespacedKey.minecraft("the_nether").equals(key)
+                    || NamespacedKey.minecraft("the_end").equals(key)) {
+                return refuseDeletion(canonicalName, "canonical_name_protected");
             }
-            if (!unloadWorld(world, false)) {
+            if (!unloadWorld(world, true)) {
                 return refuseDeletion(canonicalName, "unload_refused");
             }
-            Path checkedDirectory = deletableDirectory(world);
-            if (checkedDirectory == null) {
-                return false;
-            }
-            if (!directory.equals(checkedDirectory)) {
-                return refuseDeletion(canonicalName, "directory_changed");
-            }
-            try {
-                WorldLocations.removeDirectory(directory);
-            } catch (IOException failure) {
-                logIncompleteDeletion(canonicalName, directory, failure);
-                return false;
-            }
-            if (!Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {
-                logIncompleteDeletion(canonicalName, directory, null);
-                return false;
-            }
-            WorldLocations locations = worldLocations();
-            if (locations != null) {
-                locations.forget(canonicalName);
-            }
-            dataOperator.query().where("world_name").eq(canonicalName).delete();
-            settingsCache.remove(canonicalName);
-            return true;
+            return finishRemovingWorld(canonicalName, directory);
         } catch (IOException failure) {
             logDeletionFailure(name, failure);
-            return false;
+            return Optional.empty();
         }
     }
 
-    private boolean refuseDeletion(String name, String reason, Arg... details) {
+    private Optional<Text> finishRemovingWorld(String name, Path directory) {
+        Arg world = Arg.string("world", name);
+        Arg path = Arg.string("path", directory.toString());
+        try {
+            removeFromStartupWorlds(name);
+            dataOperator.query().where("world_name").eq(name).delete();
+            settingsCache.remove(name);
+            WorldLocations locations = worldLocations();
+            if (locations != null) {
+                locations.forget(name);
+            }
+        } catch (IOException | DataAccessException failure) {
+            plugin.getLogger().warn(failure, WorldText.plain(messages, messages.key("worlds.log.delete.incomplete"), world, path));
+            return Optional.empty();
+        }
+        var message = messages.key("worlds.world.delete.success");
+        plugin.getLogger().info(WorldText.plain(messages, message, world, path));
+        return Optional.of(Text.of(message, world, path));
+    }
+
+    private void removeFromStartupWorlds(String name) throws IOException {
+        List<String> previous = config.getLoadWorldsOnStart();
+        List<String> remaining = previous.stream().filter(entry -> !name.equalsIgnoreCase(entry)).toList();
+        if (remaining.size() == previous.size()) {
+            return;
+        }
+        config.setLoadWorldsOnStart(remaining);
+        try {
+            config.saveOperatorChange("load_worlds_on_start");
+        } catch (IOException failure) {
+            config.setLoadWorldsOnStart(previous);
+            throw failure;
+        }
+    }
+
+    private Optional<Text> refuseDeletion(String name, String reason, Arg... details) {
         plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.delete.refused"),
                 Arg.string("world", String.valueOf(name)), storageReason(reason, details)));
-        return false;
+        return Optional.empty();
     }
 
     private void logDeletionFailure(String name, IOException failure) {
         logStorageFailure("delete_failed", name, failure);
-    }
-
-    private void logIncompleteDeletion(String name, Path directory, IOException failure) {
-        String warning = WorldText.plain(messages, messages.key("worlds.log.delete.incomplete"),
-                Arg.string("world", name), Arg.string("path", directory.toString()),
-                failure instanceof Rejection rejection ? storageReason(rejection.reason, rejection.details)
-                        : storageReason(failure == null ? "directory_remains" : "io_failed"));
-        if (failure == null) {
-            plugin.getLogger().warn(warning);
-        } else {
-            plugin.getLogger().warn(failure, warning);
-        }
-    }
-
-    private Path deletableDirectory(World world) throws IOException {
-        Path level = levelDirectory();
-        Path container = level.getParent();
-        Path directory = world.getWorldFolder().toPath().toAbsolutePath().normalize();
-        String name = world.getName();
-        if (isDeleteProtected(name) || !isFilesystemSafeWorldName(name)
-                || level.equals(directory) || NamespacedKey.minecraft("overworld").equals(world.getKey())
-                || NamespacedKey.minecraft("the_nether").equals(world.getKey()) || NamespacedKey.minecraft("the_end").equals(world.getKey())) {
-            refuseDeletion(name, "reported_protected_or_invalid");
-            return null;
-        }
-        if (!WorldLocations.isRealDirectory(directory)) {
-            refuseDeletion(name, "reported_directory_unverified", Arg.string("path", directory.toString()));
-            return null;
-        }
-        Path dimension = WorldLocations.dimensionDirectory(level, world.getKey());
-        boolean currentLayout = directory.equals(dimension);
-        if (!currentLayout && !directory.equals(container.resolve(name))) {
-            refuseDeletion(name, "reported_layout_unsupported", Arg.string("path", directory.toString()));
-            return null;
-        }
-        if ((!currentLayout && dimension != null && !Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS))
-                || WorldLocations.hasLegacyEntry(container, name, directory)) {
-            refuseDeletion(name, "layout_conflict");
-            return null;
-        }
-        if (WorldLocations.hasNestedWorld(directory)) {
-            refuseDeletion(name, "nested_world", Arg.string("path", directory.toString()));
-            return null;
-        }
-        for (World other : Bukkit.getWorlds()) {
-            if (other != world && other.getWorldFolder().toPath().toAbsolutePath().normalize().startsWith(directory)) {
-                refuseDeletion(name, "nested_loaded_world", Arg.string("other", other.getName()));
-                return null;
-            }
-        }
-        return directory;
     }
 
     /**
@@ -1012,18 +976,7 @@ public class WorldService {
      * <p>The comparison is case-insensitive, which is deliberately wider than the exact
      * {@code contains} check this list was originally read with. {@code CraftServer#getWorld} looks
      * its argument up as {@code name.toLowerCase(Locale.ROOT)}, so an exact-match guard here is
-     * bypassable on every platform by typing a protected world's name in another case; on a
-     * case-insensitive filesystem (Windows, macOS) {@code new File(worldContainer, name)} then
-     * resolves to the real folder and the deletion goes through.
-     *
-     * <p>The wider match can err, and it errs in one direction only: it can refuse a world the
-     * operator did not list. Two worlds that differ only by case cannot both be loaded, but two
-     * such folders can both sit on disk on a case-sensitive filesystem, and
-     * {@link #deleteWorld(String)} deliberately accepts an unloaded world -- so listing
-     * {@code Arena} does now refuse {@code /world delete arena}. That is an inconvenience with a
-     * manual workaround (rename, or drop the entry), whereas on the very same input the
-     * exact-match version resolved {@code Bukkit.getWorld("arena")} to the loaded {@code Arena},
-     * unloaded it, and deleted the {@code arena} folder. A refusal is the safe error here.
+     * bypassable on every platform by typing a protected world's name in another case.
      *
      * <p>{@link String#equalsIgnoreCase(String)} is locale-independent, so this does not inherit
      * the Turkish dotted-I trap that a {@code toLowerCase()} without an explicit locale would.

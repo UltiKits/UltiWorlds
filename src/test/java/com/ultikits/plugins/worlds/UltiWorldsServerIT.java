@@ -20,7 +20,7 @@ class UltiWorldsServerIT {
     private static final String PROBE_PREFIX = "[UltiWorldsPaperProbe] WorldProbe ";
     private static final String HELP_HEADER = "========== UltiWorlds Help ==========";
     private static final String HELP_DELETE =
-            "/world delete <world> - Delete a world; run the same command again within 30 seconds to confirm";
+            "/world delete <world> - Save and unload a world without deleting its save; repeat within 30 seconds to confirm";
 
     @Test
     void packagedModuleRegistersCommandsAndPreservesSavedData(RealServer server) throws IOException, InterruptedException {
@@ -33,6 +33,11 @@ class UltiWorldsServerIT {
         String log = waitForProbe(server, "storage");
         server.assertNoErrors();
         assertThat(log).contains("WorldProbe storage=verified inventory=verified legacy-explicit-load=verified");
+        String prefix = PROBE_PREFIX + "confirmed removal retained ";
+        String retainedPath = log.lines().filter(line -> line.contains(prefix))
+                .map(line -> line.substring(line.indexOf(prefix) + prefix.length())).findFirst().orElseThrow();
+        assertThat(log).containsAnyOf("World ultitest_arena was unloaded and removed from UltiWorlds management. The save remains at " + retainedPath,
+                "世界 ultitest_arena 已卸载并移出 UltiWorlds 管理。存档仍在 " + retainedPath);
     }
 
     @Test

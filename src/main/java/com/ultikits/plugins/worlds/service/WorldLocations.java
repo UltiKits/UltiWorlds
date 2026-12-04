@@ -222,14 +222,6 @@ final class WorldLocations {
         }
     }
 
-    static boolean hasNestedWorld(Path directory) throws IOException {
-        try (var descendants = Files.find(directory, Integer.MAX_VALUE,
-                (path, attributes) -> attributes.isRegularFile() && path.endsWith("data/paper/metadata.dat"))) {
-            Path ownMetadata = directory.resolve("data/paper/metadata.dat");
-            return descendants.anyMatch(metadata -> !metadata.equals(ownMetadata));
-        }
-    }
-
     static Identity legacyIdentity(Path level, String name) throws IOException {
         if (!isRealDirectory(level)) {
             throw new Rejection("main_level_unverified", Arg.string("path", level.toString()));
@@ -342,33 +334,6 @@ final class WorldLocations {
                 if (entry.equalsIgnoreCase(name) || entry.equalsIgnoreCase(keyLeaf)) {
                     throw new Rejection("dimension_name_conflict", Arg.string("path", path.toString()));
                 }
-            }
-        });
-    }
-
-    static void removeDirectory(Path directory) throws IOException {
-        Files.walkFileTree(directory, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attributes) throws IOException {
-                if (!path.toRealPath().equals(path)) {
-                    throw new Rejection("refused_redirected_traversal", Arg.string("path", path.toString()));
-                }
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
-                Files.delete(file);
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult postVisitDirectory(Path path, IOException failure) throws IOException {
-                if (failure != null) {
-                    throw failure;
-                }
-                Files.delete(path);
-                return FileVisitResult.CONTINUE;
             }
         });
     }

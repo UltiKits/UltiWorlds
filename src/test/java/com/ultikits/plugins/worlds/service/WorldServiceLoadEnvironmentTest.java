@@ -169,7 +169,7 @@ class WorldServiceLoadEnvironmentTest {
             assertThat(service.recordedWorldNames()).isEmpty();
             assertThat(service.hasLoadableWorld(NAME)).isTrue();
             assertThat(index).doesNotExist();
-            assertThat(service.deleteWorld(NAME)).isFalse();
+            assertThat(service.deleteWorld(NAME)).isEmpty();
             assertThat(legacy.resolve("uid.dat")).isRegularFile();
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
 

@@ -175,7 +175,7 @@ class WorldCommandConsoleSenderTest {
             assertThat(console.lines.stream().map(PlainTextComponentSerializer.plainText()::serialize))
                     .containsExactly("Unknown command, please enter /world help for help",
                             "========== UltiWorlds Help ==========",
-                            "/world delete <world> - Delete a world; run the same command again within 30 seconds to confirm");
+                            "/world delete <world> - Save and unload a world without deleting its save; repeat within 30 seconds to confirm");
         }
         assertThat(server.getWorlds()).extracting(org.bukkit.World::getName).doesNotContain("scratchw");
         assertThat(storage.path("scratchw")).doesNotExist();

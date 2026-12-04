@@ -8,6 +8,7 @@ import com.ultikits.plugins.worlds.testsupport.DeleteTestStorage;
 import com.ultikits.plugins.worlds.testsupport.PaperWorldMetadata;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
@@ -37,7 +38,6 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -91,7 +91,8 @@ class WorldCommandDeleteConfirmationTest {
     @Test
     void deleteOpensTheConfirmationPageAndDeletesNothingYet() {
         InventoryView page = open();
-        assertThat(page.getTitle()).contains("Confirm Delete: " + WORLD);
+        assertThat(page.getTitle()).contains("Remove from UltiWorlds: " + WORLD);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertThat(player.nextComponentMessage()).isNull();
     }
@@ -109,11 +110,10 @@ class WorldCommandDeleteConfirmationTest {
     }
 
     @Test
-    void confirmingDeletesTheWorldAndReportsIt() {
+    void confirmingUnloadsTheWorldAndReportsTheIntactSave() {
         click(open(), OK);
-        assertThat(storage.path(WORLD)).doesNotExist();
-        assertThat(server.getWorld(WORLD)).isNull();
-        assertReply("worlds.command.delete.success", worldArgument());
+        assertUnloadedWithSave();
+        assertRemovalReply();
     }
 
     @Test
@@ -121,6 +121,7 @@ class WorldCommandDeleteConfirmationTest {
         InventoryView page = open();
         click(page, CANCEL);
         assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(page.getTopInventory());
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.command.delete.cancelled");
     }
@@ -130,6 +131,7 @@ class WorldCommandDeleteConfirmationTest {
         InventoryView page = open();
         player.closeInventory();
         click(page, OK);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertThat(player.nextComponentMessage()).isNull();
     }
@@ -139,6 +141,7 @@ class WorldCommandDeleteConfirmationTest {
         InventoryView page = open();
         config.setProtectedWorlds(List.of(MAIN, WORLD));
         click(page, OK);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.world.delete.protected", worldArgument());
     }
@@ -149,8 +152,8 @@ class WorldCommandDeleteConfirmationTest {
         InventoryView page = open();
         storage.advanceMillis(elapsed);
         click(page, OK);
-        assertThat(storage.path(WORLD)).doesNotExist();
-        assertReply("worlds.command.delete.success", worldArgument());
+        assertUnloadedWithSave();
+        assertRemovalReply();
     }
 
     @Test
@@ -158,6 +161,7 @@ class WorldCommandDeleteConfirmationTest {
         InventoryView page = open();
         storage.advanceMillis(30_001);
         click(page, OK);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.world.delete.expired", worldArgument(), Arg.number("seconds", 30));
     }
@@ -165,12 +169,13 @@ class WorldCommandDeleteConfirmationTest {
     @Test
     void aPageVoidedByAnInModuleDeletionDeletesNothing() throws IOException {
         InventoryView page = open();
-        assertThat(worlds.deleteWorld(WORLD)).isTrue();
-        assertThat(storage.path(WORLD)).doesNotExist();
+        assertThat(worlds.deleteWorld(WORLD)).isPresent();
+        assertUnloadedWithSave();
         storage.mount(WORLD);
         Path marker = Files.createFile(storage.path(WORLD).resolve("replacement.marker"));
         storage.advanceMillis(5_000);
         click(page, OK);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(marker).isRegularFile();
         assertReply("worlds.world.delete.invalidated", worldArgument());
     }
@@ -187,12 +192,11 @@ class WorldCommandDeleteConfirmationTest {
         when(unavailable.query()).thenReturn(query);
         when(query.where(anyString())).thenReturn(query);
         when(query.eq(any())).thenReturn(query);
-        when(query.delete()).thenThrow(new IllegalStateException("database unavailable"));
+        when(query.delete()).thenThrow(new DataAccessException("database unavailable"));
         dataOperator.set(worlds, unavailable);
         try {
-            assertThatThrownBy(() -> worlds.deleteWorld(WORLD)).isInstanceOf(IllegalStateException.class)
-                    .hasMessage("database unavailable");
-            assertThat(storage.path(WORLD)).doesNotExist();
+            assertThat(worlds.deleteWorld(WORLD)).isEmpty();
+            assertUnloadedWithSave();
         } finally {
             dataOperator.set(worlds, original);
         }
@@ -200,12 +204,13 @@ class WorldCommandDeleteConfirmationTest {
         Path marker = Files.createFile(storage.path(WORLD).resolve("replacement.marker"));
         storage.advanceMillis(5_000);
         click(page, OK);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(marker).isRegularFile();
         assertReply("worlds.world.delete.invalidated", worldArgument());
     }
 
     @Test
-    void aWorldReplacedOutsideTheModuleWithinTheWindowIsDeleted() throws IOException {
+    void aWorldReplacedOutsideTheModuleWithinTheWindowIsUnloadedWithoutDeletingItsSave() throws IOException {
         InventoryView page = open();
         var original = server.getWorld(WORLD);
         assertThat(server.unloadWorld(original, false)).isTrue();
@@ -214,9 +219,9 @@ class WorldCommandDeleteConfirmationTest {
         assertThat(server.getWorld(WORLD).getUID()).isNotEqualTo(original.getUID());
         storage.advanceMillis(5_000);
         click(page, OK);
-        assertThat(storage.path(WORLD)).doesNotExist();
+        assertUnloadedWithSave();
         assertThat(stashed.resolve("region/r.0.0.mca")).isRegularFile();
-        assertReply("worlds.command.delete.success", worldArgument());
+        assertRemovalReply();
     }
 
     @Test
@@ -224,8 +229,8 @@ class WorldCommandDeleteConfirmationTest {
         InventoryView page = open();
         click(page, OK);
         click(page, OK);
-        assertThat(storage.path(WORLD)).doesNotExist();
-        assertReply("worlds.command.delete.success", worldArgument());
+        assertUnloadedWithSave();
+        assertRemovalReply();
     }
 
     @Test
@@ -233,6 +238,7 @@ class WorldCommandDeleteConfirmationTest {
         InventoryView page = open();
         player.setOp(false);
         click(page, OK);
+        assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.error.no_permission");
     }
@@ -285,7 +291,7 @@ class WorldCommandDeleteConfirmationTest {
     }
 
     @Test
-    void safeExistingNameOutsideTheCreationPatternCanStillBeDeleted() throws IOException {
+    void safeExistingNameOutsideTheCreationPatternCanStillBeUnloaded() throws IOException {
         String legacy = "old.world";
         storage.mount(legacy);
         request(legacy);
@@ -295,23 +301,9 @@ class WorldCommandDeleteConfirmationTest {
 
         click(page, OK);
 
-        assertReply("worlds.command.delete.success", Arg.string("world", legacy));
-        assertThat(storage.path(legacy)).doesNotExist();
-    }
-
-    @Test
-    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
-    void unrecordedDanglingLinkIsNotAcceptedOrRemoved() throws IOException {
-        String unknown = "danglingw";
-        Path link = temporary.resolve(unknown);
-        Files.createSymbolicLink(link, temporary.resolve("missing"));
-        var before = player.getOpenInventory().getTopInventory();
-
-        request(unknown);
-
-        assertReply("worlds.world.storage_unverified", Arg.string("world", unknown));
-        assertThat(Files.isSymbolicLink(link)).isTrue();
-        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(before);
+        assertReply("worlds.world.delete.success", Arg.string("world", legacy), Arg.string("path", storage.path(legacy).toString()));
+        assertThat(server.getWorld(legacy)).isNull();
+        assertThat(storage.path(legacy).resolve("region/r.0.0.mca")).isRegularFile();
     }
 
     private void request(String name) {
@@ -336,6 +328,15 @@ class WorldCommandDeleteConfirmationTest {
 
     private void assertSavePresent() {
         assertThat(storage.path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
+    }
+
+    private void assertUnloadedWithSave() {
+        assertThat(server.getWorld(WORLD)).isNull();
+        assertSavePresent();
+    }
+
+    private void assertRemovalReply() {
+        assertReply("worlds.world.delete.success", worldArgument(), Arg.string("path", storage.path(WORLD).toString()));
     }
 
     private static Arg worldArgument() {
