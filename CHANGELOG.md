@@ -5,7 +5,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [3.0.0-SNAPSHOT]
+## [3.0.0] - 2026-12-07
 
 - Migrates to UltiTools-API 7.1.0 (`api-version: 710`) on Paper 26.3 and Java 25. Copy custom `lang/` values to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` using the [MiniMessage migration table](docs/migration-6x-to-7x.md).

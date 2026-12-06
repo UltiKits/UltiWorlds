@@ -10,8 +10,6 @@
 Requires UltiTools-API 7.1.0 or later; an older framework refuses to load this module. /
 需要 UltiTools-API 7.1.0 或更高版本；更早的框架会拒绝加载本模块。
 
-Requires Paper 26.3 and Java 25. / 需要 Paper 26.3 和 Java 25。
-
 [English](#english) | [简体中文](#简体中文)
 
 </div>
