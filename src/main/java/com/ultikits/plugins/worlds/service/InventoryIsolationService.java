@@ -109,6 +109,9 @@ public class InventoryIsolationService {
     }
     
     // Saved alongside the live inventory by Bukkit, including on quit.
+    private static final NamespacedKey LIVE_GROUP = new NamespacedKey("ultiworlds", "inventory_group");
+
+    // A failed crossing takes precedence over the last successful group.
     private static final NamespacedKey OWNER = new NamespacedKey("ultiworlds", "inventory_owner");
 
     private static final NamespacedKey RECOVERY = new NamespacedKey("ultiworlds", "inventory_recovery");
@@ -119,6 +122,8 @@ public class InventoryIsolationService {
         String group = getWorldGroup(worldName);
         if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
+            String live = player.getPersistentDataContainer().get(LIVE_GROUP, PersistentDataType.STRING);
+            if (live != null && !group.equals(live)) return;
             WorldInventory stored = find(player.getUniqueId(), group);
             write(snapshot(player, group, stored).row(), stored == null, null);
         } catch (Exception e) {
@@ -217,6 +222,7 @@ public class InventoryIsolationService {
             Snapshot live = snapshot(player, getWorldGroup(player.getWorld().getName()), null);
             Snapshot destination = prepare(player.getUniqueId(), group, live);
             applyOrRestore(player, destination, live);
+            player.getPersistentDataContainer().set(LIVE_GROUP, PersistentDataType.STRING, group);
         } catch (Exception failure) {
             plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.load_failed"),
                     Arg.string("player", player.getName())), failure);
@@ -396,7 +402,27 @@ public class InventoryIsolationService {
         transition(player, from, to);
     }
 
-    /** Called on the server thread after the world changes. Only a successful crossing clears ownership. */
+    /** Legacy player data has no group. Adopt the live inventory without touching storage. */
+    public void onJoin(Player player) {
+        var data = player.getPersistentDataContainer();
+        if (data.has(OWNER)) return;
+        World current = player.getWorld();
+        // Resolve any pending crossing first. Only an unchanged crossing needs a group comparison.
+        if (transition(player, current, current) != TransitionResult.UNCHANGED) return;
+        String target = getWorldGroup(current.getName());
+        String source = data.get(LIVE_GROUP, PersistentDataType.STRING);
+        if (source == null) {
+            data.set(LIVE_GROUP, PersistentDataType.STRING, target);
+        } else if (!source.equals(target)) {
+            try {
+                transfer(player, source, target);
+            } catch (Exception failure) {
+                failedTransition(player, source, target, failure);
+            }
+        }
+    }
+
+    /** Called on the server thread after the world changes. */
     public TransitionResult transition(Player player, World from, World to) {
         String previous = getWorldGroup(from.getName());
         String target = getWorldGroup(to.getName());
@@ -405,6 +431,7 @@ public class InventoryIsolationService {
         var data = player.getPersistentDataContainer();
         String source = data.getOrDefault(OWNER, PersistentDataType.STRING, previous);
         try {
+            if (!data.has(OWNER)) source = data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, source);
             if (data.has(RECOVERY)) {
                 // Only the committed copy is trustworthy. Never save a partially restored player.
                 if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
@@ -413,40 +440,53 @@ public class InventoryIsolationService {
                 if (saved.row().getId() == null) throw new IllegalStateException("Recovery row is missing");
                 applyOrRestore(player, saved, current);
                 data.remove(RECOVERY);
-                data.remove(OWNER);
-                return TransitionResult.SUCCESS;
+                return complete(player, target);
             }
             if (source.equals(target)) {
                 // Reversing a failed crossing reunites the live items with their owner.
-                data.remove(OWNER);
-                return TransitionResult.SUCCESS;
+                return complete(player, target);
             }
-            WorldInventory stored = find(player.getUniqueId(), source);
-            Snapshot live = snapshot(player, source, stored);
-            Snapshot destination = prepare(player.getUniqueId(), target, live);
-            write(live.row(), stored == null, destination.row().getId());
-            try {
-                applyOrRestore(player, destination, live);
-            } catch (RestoreFailure failure) {
-                data.set(RECOVERY, PersistentDataType.BOOLEAN, true);
-                throw failure;
-            } catch (RuntimeException failure) {
-                rollback(live.row(), stored, failure);
-                throw failure;
-            }
-            data.remove(OWNER);
-            return TransitionResult.SUCCESS;
+            return transfer(player, source, target);
         } catch (Exception failure) {
-            data.set(OWNER, PersistentDataType.STRING, source);
-            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
-                    Arg.string("player", player.getName()), Arg.string("source", source),
-                    Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
-            if (data.has(RECOVERY)) {
-                messages.send(player, messages.key("worlds.inventory.recovery_required"));
-            } else {
-                messages.send(player, messages.key("worlds.inventory.transition_failed"));
-            }
-            return TransitionResult.FAILED;
+            return failedTransition(player, source, target, failure);
         }
+    }
+
+    private TransitionResult transfer(Player player, String source, String target) {
+        WorldInventory stored = find(player.getUniqueId(), source);
+        Snapshot live = snapshot(player, source, stored);
+        Snapshot destination = prepare(player.getUniqueId(), target, live);
+        write(live.row(), stored == null, destination.row().getId());
+        try {
+            applyOrRestore(player, destination, live);
+        } catch (RestoreFailure failure) {
+            player.getPersistentDataContainer().set(RECOVERY, PersistentDataType.BOOLEAN, true);
+            throw failure;
+        } catch (RuntimeException failure) {
+            rollback(live.row(), stored, failure);
+            throw failure;
+        }
+        return complete(player, target);
+    }
+
+    private TransitionResult failedTransition(Player player, String source, String target, Exception failure) {
+        var data = player.getPersistentDataContainer();
+        data.set(OWNER, PersistentDataType.STRING, source);
+        plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
+                Arg.string("player", player.getName()), Arg.string("source", source),
+                Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
+        if (data.has(RECOVERY)) {
+            messages.send(player, messages.key("worlds.inventory.recovery_required"));
+        } else {
+            messages.send(player, messages.key("worlds.inventory.transition_failed"));
+        }
+        return TransitionResult.FAILED;
+    }
+
+    private TransitionResult complete(Player player, String target) {
+        var data = player.getPersistentDataContainer();
+        data.set(LIVE_GROUP, PersistentDataType.STRING, target);
+        data.remove(OWNER);
+        return TransitionResult.SUCCESS;
     }
 }
