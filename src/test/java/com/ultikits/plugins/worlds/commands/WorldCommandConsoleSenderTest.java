@@ -118,7 +118,7 @@ class WorldCommandConsoleSenderTest {
     }
 
     @Test
-    @DisplayName("the table walks every @CmdMapping on WorldCommand except delete, and nothing else")
+    @DisplayName("the table covers every @CmdMapping except delete, with separately registered help excluded from the comparison")
     void everyMappingIsWalked() {
         List<String> formats = Arrays.stream(WorldCommand.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(CmdMapping.class))
