@@ -13,6 +13,8 @@ import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.utils.ItemStackUtils;
 
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -106,61 +108,77 @@ public class InventoryIsolationService {
         return getWorldGroup(world1).equals(getWorldGroup(world2));
     }
     
-    /**
-     * Save player inventory for current world.
-     */
+    // Saved alongside the live inventory by Bukkit, including on quit.
+    private static final NamespacedKey OWNER = new NamespacedKey("ultiworlds", "inventory_owner");
+
+    public enum TransitionResult { UNCHANGED, SUCCESS, FAILED }
+
     public void saveInventory(Player player, String worldName) {
         String group = getWorldGroup(worldName);
-        WorldInventory inv = getOrCreateInventory(player.getUniqueId(), group);
-        
+        if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
-            // Save inventory
-            if (config.isSeparateInventory()) {
-                inv.setInventoryData(ItemStackUtils.serializeItems(player.getInventory().getContents()));
-                inv.setArmorData(ItemStackUtils.serializeItems(player.getInventory().getArmorContents()));
-                inv.setOffHandData(ItemStackUtils.serializeItem(player.getInventory().getItemInOffHand()));
-            }
-            
-            // Save ender chest
-            if (config.isSeparateEnderChest()) {
-                inv.setEnderChestData(ItemStackUtils.serializeItems(player.getEnderChest().getContents()));
-            }
-            
-            // Save experience
-            if (config.isSeparateExperience()) {
-                inv.setExperienceLevel(player.getLevel());
-                inv.setExperiencePoints(player.getExp());
-            }
-            
-            // Save health
-            if (config.isSeparateHealth()) {
-                inv.setHealth(player.getHealth());
-                inv.setMaxHealth(player.getMaxHealth());
-            }
-            
-            // Save hunger
-            if (config.isSeparateHunger()) {
-                inv.setFoodLevel(player.getFoodLevel());
-                inv.setSaturation(player.getSaturation());
-            }
-            
-            // Save effects
-            if (config.isSeparateEffects()) {
-                inv.setEffectsData(serializeEffects(player.getActivePotionEffects()));
-            }
-            
-            // The counted update says whether a stored row was written. A row that vanished since it
-            // was read (deleted by another writer, or another server on a shared database) matches
-            // nothing, and on every storage type that is the same failure a thrown write is
-            // (UltiKits/UltiWorlds#49, UltiTools-Reborn#558).
-            if (dataOperator.updateCounted(inv) == 0) {
-                plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"), Arg.string("player", player.getName())));
-            }
+            WorldInventory stored = find(player.getUniqueId(), group);
+            write(snapshot(player, group, stored), stored == null);
         } catch (Exception e) {
-            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"), Arg.string("player", player.getName())), e);
+            String message = WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"),
+                    Arg.string("player", player.getName()));
+            plugin.getLogger().error(message, e);
         }
     }
-    
+
+    private WorldInventory snapshot(Player player, String group, WorldInventory stored) {
+        // Operators may return a cached entity. Keep disabled fields without editing that entity.
+        WorldInventory inv = stored == null ? WorldInventory.create(player.getUniqueId(), group)
+                : stored.copyWithoutId();
+        if (stored != null) inv.setId(stored.getId());
+        if (config.isSeparateInventory()) {
+            inv.setInventoryData(Objects.requireNonNull(
+                    ItemStackUtils.serializeItems(player.getInventory().getContents()), "inventory serialization failed"));
+            inv.setArmorData(Objects.requireNonNull(
+                    ItemStackUtils.serializeItems(player.getInventory().getArmorContents()), "armor serialization failed"));
+            ItemStack hand = player.getInventory().getItemInOffHand();
+            inv.setOffHandData(hand == null ? null :
+                    Objects.requireNonNull(ItemStackUtils.serializeItem(hand), "off-hand serialization failed"));
+        }
+
+        if (config.isSeparateEnderChest()) {
+            inv.setEnderChestData(Objects.requireNonNull(
+                    ItemStackUtils.serializeItems(player.getEnderChest().getContents()), "ender chest serialization failed"));
+        }
+
+        if (config.isSeparateExperience()) {
+            inv.setExperienceLevel(player.getLevel());
+            inv.setExperiencePoints(player.getExp());
+        }
+
+        if (config.isSeparateHealth()) {
+            inv.setHealth(player.getHealth());
+            inv.setMaxHealth(player.getMaxHealth());
+        }
+
+        if (config.isSeparateHunger()) {
+            inv.setFoodLevel(player.getFoodLevel());
+            inv.setSaturation(player.getSaturation());
+        }
+
+        if (config.isSeparateEffects()) {
+            inv.setEffectsData(serializeEffects(player.getActivePotionEffects()));
+        }
+
+        return inv;
+    }
+
+    private void write(WorldInventory snapshot, boolean fresh) {
+        if (fresh) dataOperator.insert(snapshot);
+        try {
+            int rows = dataOperator.updateCounted(snapshot);
+            if (rows != 1) throw new IllegalStateException("Expected one source row, wrote " + rows);
+        } catch (RuntimeException failure) {
+            if (fresh) dataOperator.delById(snapshot.getId());
+            throw failure;
+        }
+    }
+
     /**
      * Load player inventory for target world.
      */
@@ -230,14 +248,17 @@ public class InventoryIsolationService {
     }
     
     /**
-     * Get or create inventory record.
+     * Find an inventory without creating a placeholder.
      */
-    private WorldInventory getOrCreateInventory(UUID playerUuid, String worldGroup) {
-        WorldInventory existing = dataOperator.query()
+    private WorldInventory find(UUID playerUuid, String worldGroup) {
+        return dataOperator.query()
             .where("player_uuid").eq(playerUuid.toString())
             .where("world_group").eq(worldGroup)
             .first();
+    }
 
+    private WorldInventory getOrCreateInventory(UUID playerUuid, String worldGroup) {
+        WorldInventory existing = find(playerUuid, worldGroup);
         if (existing != null) {
             return existing;
         }
@@ -298,13 +319,36 @@ public class InventoryIsolationService {
      * Handle player world change.
      */
     public void onWorldChange(Player player, World from, World to) {
-        String fromGroup = getWorldGroup(from.getName());
-        String toGroup = getWorldGroup(to.getName());
-        
-        // Only swap if groups are different
-        if (!fromGroup.equals(toGroup)) {
-            saveInventory(player, from.getName());
+        transition(player, from, to);
+    }
+
+    public TransitionResult transition(Player player, World from, World to) {
+        String previous = getWorldGroup(from.getName());
+        String target = getWorldGroup(to.getName());
+        if (previous.equals(target)) return TransitionResult.UNCHANGED;
+
+        var data = player.getPersistentDataContainer();
+        String source = data.getOrDefault(OWNER, PersistentDataType.STRING, previous);
+        if (source.equals(target)) {
+            // Reversing a failed crossing reunites the live items with their owner.
+            data.remove(OWNER);
+            return TransitionResult.SUCCESS;
+        }
+
+        try {
+            WorldInventory stored = find(player.getUniqueId(), source);
+            WorldInventory live = snapshot(player, source, stored);
+            write(live, stored == null);
             loadInventory(player, to.getName());
+            data.remove(OWNER);
+            return TransitionResult.SUCCESS;
+        } catch (Exception failure) {
+            data.set(OWNER, PersistentDataType.STRING, source);
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
+                    Arg.string("player", player.getName()), Arg.string("source", source),
+                    Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
+            messages.send(player, messages.key("worlds.inventory.transition_failed"));
+            return TransitionResult.FAILED;
         }
     }
 }

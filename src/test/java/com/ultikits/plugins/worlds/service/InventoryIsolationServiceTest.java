@@ -7,7 +7,11 @@ import com.ultikits.plugins.worlds.entity.WorldInventory;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 
+import com.ultikits.ultitools.utils.ItemStackUtils;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.World;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.PlayerInventory;
@@ -72,6 +76,56 @@ class InventoryIsolationServiceTest {
         when(mockQuery.eq(any())).thenReturn(mockQuery);
         when(mockQuery.first()).thenReturn(result);
         return mockQuery;
+    }
+
+    private WorldInventory writtenSnapshot() {
+        var saved = org.mockito.ArgumentCaptor.forClass(WorldInventory.class);
+        verify(mockDataOperator).updateCounted(saved.capture());
+        return saved.getValue();
+    }
+
+    private World world(String name) {
+        World world = mock(World.class);
+        when(world.getName()).thenReturn(name);
+        return world;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"exception", "zero", "multiple", "serialization"})
+    void failedSaveKeepsLiveInventory(String failure) {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        source.setInventoryData("old");
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData("saved");
+        when(mockQueryReturning(source).first()).thenReturn(source, target);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            codec.when(() -> ItemStackUtils.deserializeItems(any())).thenReturn(new ItemStack[36]);
+            switch (failure) {
+                case "exception" -> when(mockDataOperator.updateCounted(any())).thenThrow(new IllegalStateException("offline"));
+                case "zero" -> when(mockDataOperator.updateCounted(any())).thenReturn(0);
+                case "multiple" -> when(mockDataOperator.updateCounted(any())).thenReturn(2);
+                case "serialization" -> codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn(null);
+            }
+            service.onWorldChange(player, world("origin"), world("target"));
+            verify(player.getInventory(), never()).setContents(any());
+            assertThat(source.getInventoryData()).isEqualTo("old");
+            if (failure.equals("serialization")) {
+                verify(mockDataOperator, never()).updateCounted(any());
+            }
+            clearInvocations(mockDataOperator);
+            // Quit has no module write. Bukkit persists the owner with the live player data.
+            service.saveInventory(player, "target");
+            Player rejoined = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
+            doReturn(player.getPersistentDataContainer()).when(rejoined).getPersistentDataContainer();
+            doReturn(player.getInventory()).when(rejoined).getInventory();
+            service.saveInventory(rejoined, "target");
+            assertThat(service.transition(rejoined, world("target"), world("origin")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+            verify(mockDataOperator, never()).updateCounted(any());
+            verify(player.getInventory(), never()).setContents(any());
+        }
     }
 
     @Nested
@@ -193,7 +247,7 @@ class InventoryIsolationServiceTest {
 
             String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("en", "worlds.log.inventory.save_failed")
                     .replace("<player>", "TestPlayer");
-            verify(UltiWorldsTestHelper.getMockLogger()).error(expected);
+            verify(UltiWorldsTestHelper.getMockLogger()).error(eq(expected), any(Exception.class));
         }
 
         @Test
@@ -425,7 +479,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getExperienceLevel()).isEqualTo(42);
             assertThat(inventory.getExperiencePoints()).isEqualTo(0.85f);
         }
@@ -453,7 +507,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getHealth()).isEqualTo(15.0);
             assertThat(inventory.getMaxHealth()).isEqualTo(20.0);
         }
@@ -481,7 +535,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getFoodLevel()).isEqualTo(15);
             assertThat(inventory.getSaturation()).isEqualTo(3.5f);
         }
@@ -517,7 +571,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getEffectsData()).contains("SPEED");
         }
 
@@ -994,6 +1048,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
+            inventory = writtenSnapshot();
             assertThat(inventory.getEffectsData()).contains("SPEED");
             assertThat(inventory.getEffectsData()).contains("REGENERATION");
             assertThat(inventory.getEffectsData()).contains(";"); // separator
@@ -1021,6 +1076,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
+            inventory = writtenSnapshot();
             assertThat(inventory.getEffectsData()).isEmpty();
         }
     }
