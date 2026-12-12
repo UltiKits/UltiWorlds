@@ -8,6 +8,8 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 
 import org.bukkit.World;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.PlayerInventory;
@@ -73,13 +75,76 @@ class InventoryIsolationServiceTest {
         verify(query).eq("group_0");
     }
 
+    private World world(String name) {
+        World world = mock(World.class);
+        when(world.getName()).thenReturn(name);
+        return world;
+    }
+
+    private Player crossingPlayer(PersistentDataContainer data) {
+        Player player = mock(Player.class);
+        when(player.getPersistentDataContainer()).thenReturn(data);
+        return player;
+    }
+
+    private PersistentDataContainer playerData() {
+        PersistentDataContainer data = mock(PersistentDataContainer.class);
+        Map<org.bukkit.NamespacedKey, String> values = new HashMap<>();
+        doAnswer(call -> values.put(call.getArgument(0), call.getArgument(2)))
+                .when(data).set(any(), eq(PersistentDataType.STRING), anyString());
+        when(data.get(any(), eq(PersistentDataType.STRING))).thenAnswer(call -> values.get(call.getArgument(0)));
+        doAnswer(call -> values.remove(call.getArgument(0))).when(data).remove(any(org.bukkit.NamespacedKey.class));
+        return data;
+    }
+
+    private void startIsolation(String... groups) {
+        when(mockConfig.isSharedWorldIdsMigrated()).thenReturn(true);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of(groups));
+        service.init();
+        service = spy(service);
+        doNothing().when(service).saveInventory(any(), anyString());
+        doNothing().when(service).loadInventory(any(), anyString());
+    }
+
+    @Test
+    void blockedDetour() {
+        startIsolation("group_0=a,b", "c,d");
+        Player player = crossingPlayer(playerData());
+        service.onWorldChange(player, world("a"), world("c"));
+        service.onWorldChange(player, world("c"), world("hub"));
+        service.onWorldChange(player, world("hub"), world("a"));
+
+        var swaps = inOrder(service);
+        swaps.verify(service).saveInventory(player, "a");
+        swaps.verify(service).loadInventory(player, "hub");
+        swaps.verify(service).saveInventory(player, "hub");
+        swaps.verify(service).loadInventory(player, "a");
+    }
+
+    @Test
+    void restartInBlockedWorld() throws Exception {
+        startIsolation("a,b");
+        PersistentDataContainer data = playerData();
+        service.onWorldChange(crossingPlayer(data), world("hub"), world("a"));
+
+        service = new InventoryIsolationService();
+        UltiWorldsTestHelper.setField(service, "config", mockConfig);
+        UltiWorldsTestHelper.setField(service, "plugin", mockPlugin);
+        startIsolation("group_0=a,b");
+        Player returning = crossingPlayer(data);
+        service.onWorldChange(returning, world("a"), world("hub"));
+        verify(service, never()).saveInventory(returning, "a");
+        service.onWorldChange(returning, world("hub"), world("a"));
+        verify(service).loadInventory(returning, "a");
+    }
+
     @Test
     void ambiguousGroups() {
         when(mockDataOperator.query()).thenThrow(new AssertionError("Accessed storage for an ambiguous group"));
         when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b", "group_0=c,d", "e,f"));
         service.init();
 
-        Player player = mock(Player.class);
+        Player player = crossingPlayer(playerData());
         World hub = mock(World.class);
         World target = mock(World.class);
         when(hub.getName()).thenReturn("hub");
@@ -381,6 +446,7 @@ class InventoryIsolationServiceTest {
             // with different names will trigger save/load which check isolation internally.
             // With same-name worlds (same group), no swap occurs.
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            when(player.getPersistentDataContainer()).thenReturn(mock(PersistentDataContainer.class));
             World fromWorld = mock(World.class);
             World toWorld = mock(World.class);
             when(fromWorld.getName()).thenReturn("world");
@@ -401,6 +467,7 @@ class InventoryIsolationServiceTest {
             service.init();
 
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            when(player.getPersistentDataContainer()).thenReturn(mock(PersistentDataContainer.class));
             World fromWorld = mock(World.class);
             World toWorld = mock(World.class);
             when(fromWorld.getName()).thenReturn("world");
@@ -424,6 +491,7 @@ class InventoryIsolationServiceTest {
             service.init();
 
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+            when(player.getPersistentDataContainer()).thenReturn(mock(PersistentDataContainer.class));
             World fromWorld = mock(World.class);
             World toWorld = mock(World.class);
             when(fromWorld.getName()).thenReturn("world");

@@ -13,7 +13,9 @@ import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.utils.ItemStackUtils;
 
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
@@ -34,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnConfig(value = "config/worlds.yml", path = "world_isolation.enabled")
 public class InventoryIsolationService {
     
+    private static final NamespacedKey INVENTORY_ORIGIN = new NamespacedKey("ultiworlds", "inventory_origin");
     private static final String GROUPS = "world_isolation.shared_worlds";
     private static final String MIGRATED = "world_isolation.shared_world_ids_migrated";
     private final Set<String> blockedWorlds = new HashSet<>();
@@ -353,14 +356,19 @@ public class InventoryIsolationService {
      * Handle player world change.
      */
     public void onWorldChange(Player player, World from, World to) {
-        if (isBlocked(from.getName()) || isBlocked(to.getName())) return;
-        String fromGroup = getWorldGroup(from.getName());
-        String toGroup = getWorldGroup(to.getName());
-        
-        // Only swap if groups are different
-        if (!fromGroup.equals(toGroup)) {
-            saveInventory(player, from.getName());
+        // Bukkit has already moved the player. Keep the live inventory's origin with the
+        // player across detours and restarts until both sides of a swap can be resolved.
+        var data = player.getPersistentDataContainer();
+        String pending = data.get(INVENTORY_ORIGIN, PersistentDataType.STRING);
+        String origin = pending == null ? from.getName() : pending;
+        if (isBlocked(origin) || isBlocked(to.getName())) {
+            if (pending == null) data.set(INVENTORY_ORIGIN, PersistentDataType.STRING, origin);
+            return;
+        }
+        if (!areWorldsShared(origin, to.getName())) {
+            saveInventory(player, origin);
             loadInventory(player, to.getName());
         }
+        if (pending != null) data.remove(INVENTORY_ORIGIN);
     }
 }
