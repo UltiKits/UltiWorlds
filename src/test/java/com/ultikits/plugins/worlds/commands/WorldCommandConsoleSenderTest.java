@@ -47,9 +47,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code UltiKits/UltiWorlds#19}, console half: the console can run {@code /world delete} and
  * {@code /world help}. All other command mappings are player-only.
  *
- * <p>These tests go through the framework's real {@code BaseCommandExecutor#onCommand} dispatch --
- * method matching, the validator chain, parameter building -- not through a direct method call,
- * because the sender restriction is enforced there and a direct call would bypass it.
+ * <p>These tests dispatch through Bukkit. For mapped commands, the framework matches the arguments
+ * and calls {@code BaseCommandExecutor#invokeTyped}, which validates the sender and binds the
+ * parameters before invoking the handler.
  *
  * <p>{@link #everyMappingIsWalked()} checks that the table covers all 20 of the class's
  * {@code @CmdMapping} formats other than {@code delete <name>}. The sender tests exercise
