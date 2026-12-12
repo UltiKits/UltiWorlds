@@ -50,11 +50,9 @@ for UAT execution and issue reconciliation — the public description of these f
   `requireOp = true`, so no row below carries the suffix. Every admin-only row's Permission cell
   names the specific `ultiworlds.admin.*` (or `ultiworlds.use`) node the method checks by hand —
   see the Tier note above for why this is a hand-written check, not a framework attribute.
-- **Source:** `ClassName#member` — the class and member that actually reads or applies the
-  feature — for every Kind, `config` included: all 19 `config` rows below cite the reading
-  member. This module's one configuration file (`worlds.yml`) is a real
-  `@ConfigEntity`/`@ConfigEntry`-bound class, so a config row's Source cites whichever class and
-  method actually calls the generated getter — not the config class's own field declaration.
+- **Source:** cite `ClassName#member` for the code that reads or applies the feature.
+  Use the class name for a class-level annotation or a feature that concerns the whole class.
+  For a configuration key read through a generated getter, cite the member that calls it.
 - **Row order:** by section, then by ID ascending within the section.
 - **No manual prose:** no troubleshooting column, no explanatory paragraphs, no draft page text.
   A hazard noticed while reading becomes a negative checklist row, not a note here. Where a
@@ -163,7 +161,7 @@ Two remain below, and both are reachable: `WorldListPage` from bare `/world`, an
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultiworlds.gui.world-delete-confirm | `/world delete <name>` opens a three-row Grid titled with the world name. Its bottom row has red Cancel and green OK. OK re-checks the delete permission, configured default and case-insensitive protected list, then calls the same save-and-unload service used by the console. A success reports the save path and preserves the directory. The window expires after 30 seconds and is invalidated by a later removal attempt by this module; it does not recognise an externally replaced world under the same name. OK acts at most once and only in this open window, not on the matching slot in the player inventory below it. Cancel sends `worlds.command.delete.cancelled`; closing the window does nothing. | gui | `ultiworlds.world.delete` | ultiworlds.admin.delete | n/a | admin | detailed | WorldDeleteConfirmPage#confirm |
-| ultiworlds.gui.world-list-page | Paginated (45 items/page) world list: one icon per VISIBLE (non-hidden) world, lore showing description (one lore line per line of a multi-line description, `UltiKits/UltiWorlds#26`)/environment/player-count/time/weather/PVP/monster state, plus protected/locked/blocked indicators; clicking closes the GUI and, one tick later, outside the click event (so a post-teleport command that opens another module's window can open it, and a player who left in that tick is not teleported; `UltiKits/UltiWorlds#50`), teleports the viewer to that world via the same path as `/world tp` | gui | `ultiworlds.world.open-list` | n/a | n/a | player | detailed | WorldListPage#createWorldIcon |
+| ultiworlds.gui.world-list-page | Paginated (45 items/page) world list: one icon per VISIBLE (non-hidden) world, lore showing description (one lore line per line of a multi-line description, `UltiKits/UltiWorlds#26`)/environment/player-count/time/weather/PVP/monster state, plus protected/locked/blocked indicators; clicking closes the GUI and, one tick later, outside the click event (so a post-teleport command that opens another module's window can open it, and a player who left in that tick is not teleported; `UltiKits/UltiWorlds#50`), teleports the viewer to that world via the same path as `/world tp` | gui | `ultiworlds.world.open-list` | n/a | n/a | player | detailed | WorldListPage#worldIcon |
 
 ## Scheduled Tasks
 
@@ -199,7 +197,7 @@ reload row's Source cell names that inherited framework member.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultiworlds.gate.inventory-isolation | Register the `InventoryIsolationService` bean (and therefore every inventory/ender-chest/XP/health/hunger/effects save-swap behaviour in `## Protection and World Rules`'s `ultiworlds.world.change-effects` row) only if `world_isolation.enabled` is `true` at component-scan time; a change to this key takes effect only on a full server restart, not `/ul reload` — `@ConditionalOnConfig` is evaluated once, at boot | gate | `world_isolation.enabled` in `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml`, applied only on a full server restart | n/a | n/a | admin | brief | InventoryIsolationService#InventoryIsolationService |
+| ultiworlds.gate.inventory-isolation | Register the `InventoryIsolationService` bean (and therefore every inventory/ender-chest/XP/health/hunger/effects save-swap behaviour in `## Protection and World Rules`'s `ultiworlds.world.change-effects` row) only if `world_isolation.enabled` is `true` at component-scan time; a change to this key takes effect only on a full server restart, not `/ul reload` — `@ConditionalOnConfig` is evaluated once, at boot | gate | `world_isolation.enabled` in `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml`, applied only on a full server restart | n/a | n/a | admin | brief | InventoryIsolationService |
 
 ## Data persistence
 
@@ -235,7 +233,7 @@ reported by `ultiworlds.lifecycle.removed-key-warning`.
 | ultiworlds.config.worlds.tp_to_world.enabled | Master switch for `/world tp` specifically; does NOT gate teleports triggered by clicking a world in the GUI, nor any other cross-world teleport `WorldListener#onPlayerTeleport` intercepts | config | `config/worlds.yml: tp_to_world.enabled (default: true)` | n/a | n/a | admin | detailed | WorldCommand#teleportToWorld |
 | ultiworlds.config.worlds.tp_to_world.permission_per_world | Whether entering a world requires the specific `ultiworlds.world.<name>` (or `ultiworlds.world.*`) permission node, checked both by `/world tp` and by the general cross-world teleport guard | config | `config/worlds.yml: tp_to_world.permission_per_world (default: false)` | n/a | n/a | admin | brief | WorldService#checkTeleportPermissions |
 | ultiworlds.config.worlds.tp_to_world.show_description | Whether a world's configured description is sent to the player immediately after a successful teleport | config | `config/worlds.yml: tp_to_world.show_description (default: true)` | n/a | n/a | admin | brief | WorldService#sendDescription |
-| ultiworlds.config.worlds.world_isolation.enabled | Master switch for per-world inventory isolation — see `## Configuration Gate`'s own row for this key's boot-time-only, `@ConditionalOnConfig` semantics | config | `config/worlds.yml: world_isolation.enabled (default: false)` | n/a | n/a | admin | detailed | InventoryIsolationService#InventoryIsolationService |
+| ultiworlds.config.worlds.world_isolation.enabled | Master switch for per-world inventory isolation — see `## Configuration Gate`'s own row for this key's boot-time-only, `@ConditionalOnConfig` semantics | config | `config/worlds.yml: world_isolation.enabled (default: false)` | n/a | n/a | admin | detailed | InventoryIsolationService |
 | ultiworlds.config.worlds.world_isolation.separate_effects | Whether active potion effects are saved/restored per inventory-isolation group | config | `config/worlds.yml: world_isolation.separate_effects (default: false)` | n/a | n/a | admin | brief | InventoryIsolationService#saveInventory |
 | ultiworlds.config.worlds.world_isolation.separate_ender_chest | Whether ender chest contents are saved/restored per inventory-isolation group | config | `config/worlds.yml: world_isolation.separate_ender_chest (default: true)` | n/a | n/a | admin | brief | InventoryIsolationService#saveInventory |
 | ultiworlds.config.worlds.world_isolation.separate_experience | Whether XP level/points are saved/restored per inventory-isolation group | config | `config/worlds.yml: world_isolation.separate_experience (default: false)` | n/a | n/a | admin | brief | InventoryIsolationService#saveInventory |
