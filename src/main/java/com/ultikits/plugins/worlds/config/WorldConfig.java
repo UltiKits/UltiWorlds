@@ -1,5 +1,7 @@
 package com.ultikits.plugins.worlds.config;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
@@ -8,6 +10,9 @@ import com.ultikits.ultitools.annotations.ConfigEntity;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.NotEmpty;
 import com.ultikits.ultitools.annotations.config.Range;
+
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -117,6 +122,20 @@ public class WorldConfig extends AbstractConfigEntity {
     
     @ConfigEntry(path = "world_isolation.shared_worlds", comment = "{worlds.config.world_isolation.shared_worlds}")
     private List<String> sharedWorldGroups = Arrays.asList("world,world_nether,world_the_end");
+
+    @ConfigEntry(path = "world_isolation.shared_world_ids_migrated", comment = "{worlds.config.world_isolation.shared_world_ids_migrated}")
+    private boolean sharedWorldIdsMigrated;
+
+    /** Binding to List<String> may drop nulls or convert other scalars, losing legacy positions. */
+    public boolean sharedGroupsMatchFile() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        try {
+            yaml.load(new File(getUltiToolsPlugin().getResourceFolderPath(), getConfigFilePath()));
+            return sharedWorldGroups.equals(yaml.getList("world_isolation.shared_worlds"));
+        } catch (IOException | InvalidConfigurationException failure) {
+            return false;
+        }
+    }
 
     public WorldConfig(String configFilePath) {
         super(configFilePath);

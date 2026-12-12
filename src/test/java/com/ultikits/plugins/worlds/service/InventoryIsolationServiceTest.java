@@ -57,6 +57,8 @@ class InventoryIsolationServiceTest {
 
         service = new InventoryIsolationService();
         mockConfig = UltiWorldsTestHelper.createDefaultConfig();
+        when(mockConfig.isPresentInFile("world_isolation.shared_worlds")).thenReturn(true);
+        when(mockConfig.sharedGroupsMatchFile()).thenReturn(true);
         mockDataOperator = mock(DataOperator.class);
         doCallRealMethod().when(mockDataOperator).transaction(any(Runnable.class));
 
@@ -69,6 +71,259 @@ class InventoryIsolationServiceTest {
         // A write that matched its stored row: the counted update reports one row written. An
         // unstubbed int on a Mockito mock is 0, which is the "no such row" answer.
         when(mockDataOperator.updateCounted(any())).thenReturn(1);
+    }
+
+    @Test
+    void stableGroups() {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_1=d,c", "group_0=b,a"));
+        service.init();
+
+        assertThat(service.getWorldGroup("a")).isEqualTo("group_0");
+        assertThat(service.getWorldGroup("D")).isEqualTo("group_1");
+        Query<WorldInventory> query = mockQueryReturning(null);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        service.loadInventory(player, "a");
+        verify(query).eq("group/group_0");
+    }
+
+    private void startIsolation(String... groups) {
+        when(mockConfig.isSharedWorldIdsMigrated()).thenReturn(true);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of(groups));
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        service.init();
+    }
+
+    @Test
+    void blockedDetour() {
+        startIsolation("group_0=a,b", "c,d");
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        mockQueryReturning(null);
+        service.onWorldChange(player, world("a"), world("c"));
+        verifyNoInteractions(mockDataOperator);
+        service.onWorldChange(player, world("c"), world("hub"));
+        service.onWorldChange(player, world("hub"), world("a"));
+
+        var saved = org.mockito.ArgumentCaptor.forClass(WorldInventory.class);
+        verify(mockDataOperator, times(2)).updateCounted(saved.capture());
+        assertThat(saved.getAllValues()).extracting(WorldInventory::getWorldGroup).containsExactly("group/group_0", "hub");
+    }
+
+    @Test
+    void failedTransferThroughBlockedWorld() {
+        startIsolation("group_0=a,b", "c,d");
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        mockQueryReturning(null);
+        when(mockDataOperator.updateCounted(any())).thenReturn(0);
+        assertThat(service.transition(player, world("a"), world("hub")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        clearInvocations(mockDataOperator);
+        service.onWorldChange(player, world("hub"), world("c"));
+        service.onWorldChange(player, world("c"), world("b"));
+        verifyNoInteractions(mockDataOperator);
+    }
+
+    private Player restartAfterBlockedCrossing() {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        service.onWorldChange(player, world("hub"), world("a"));
+        Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
+        player.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
+        service.init();
+        return returning;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void failedMigrationRestoresStoredInventory(boolean collectedBeforeRestart, @TempDir Path dir) throws Exception {
+        var db = new SQLiteDataSource();
+        db.setUrl("jdbc:sqlite:" + dir.resolve("inventory.db"));
+        var table = new SQLiteDataOperator<>(db, WorldInventory.class);
+        table.setTransactionManager(new DataSourceTransactionManager(db));
+        when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        doThrow(new java.io.IOException("read only")).doNothing()
+                .when(mockConfig).saveOperatorChange(any(String[].class));
+        service.init();
+
+        UUID id = UUID.randomUUID();
+        WorldInventory hub = WorldInventory.create(id, "hub");
+        hub.setInventoryData("3 gold ingots");
+        hub.setArmorData("armor");
+        table.insert(hub);
+        WorldInventory group = WorldInventory.create(id, "group_0");
+        group.setInventoryData("diamonds");
+        group.setArmorData("armor");
+        table.insert(group);
+        var before = table.getById(hub.getId());
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", id);
+        join(player, "hub");
+        service.onWorldChange(player, world("hub"), world("a"));
+        ItemStack[] carried = player.getInventory().getContents();
+        if (collectedBeforeRestart) carried[0] = mock(ItemStack.class, "11 emeralds");
+        assertThat(table.getById(hub.getId())).isEqualTo(before);
+
+        service.init();
+        assertThat(service.getWorldGroup("a")).isEqualTo("group_0");
+        Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", id);
+        player.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
+        var inventory = returning.getInventory();
+        ItemStack[] emeralds = carried.clone();
+        when(inventory.getContents()).thenReturn(emeralds);
+        join(returning, "a");
+        if (!collectedBeforeRestart) emeralds[0] = mock(ItemStack.class, "11 emeralds");
+        ItemStack[] gold = new ItemStack[36];
+        ItemStack[] diamonds = new ItemStack[36];
+        gold[0] = mock(ItemStack.class, "3 gold ingots");
+        diamonds[0] = mock(ItemStack.class, "diamonds");
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenAnswer(call -> {
+                ItemStack[] items = call.getArgument(0);
+                return items == emeralds && items[0] != null ? "11 emeralds" : items == gold ? "3 gold ingots" : "armor";
+            });
+            codec.when(() -> ItemStackUtils.deserializeItems("3 gold ingots")).thenReturn(gold);
+            codec.when(() -> ItemStackUtils.deserializeItems("diamonds")).thenReturn(diamonds);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            doAnswer(call -> {
+                doReturn((ItemStack[]) call.getArgument(0)).when(inventory).getContents();
+                return null;
+            }).when(inventory).setContents(any());
+
+            service.onWorldChange(returning, world("a"), world("hub"));
+            assertThat(table.getById(hub.getId())).isEqualTo(before);
+            assertThat(inventory.getContents()).isSameAs(gold);
+            var copies = table.getAll().stream().filter(row -> row.getWorldGroup().startsWith("recovery/")).toList();
+            assertThat(copies).as("durable recovery copy of the carried inventory").hasSize(1);
+            var copy = copies.getFirst();
+            assertThat(copy.getPlayerUuid()).isEqualTo(id.toString());
+            assertThat(copy.getInventoryData()).isEqualTo("11 emeralds");
+            verify(UltiWorldsTestHelper.getMockLogger()).warn(contains(copy.getWorldGroup()));
+            var notice = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
+            verify(returning).sendMessage(notice.capture());
+            assertThat(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                    .serialize(notice.getValue())).contains(copy.getWorldGroup());
+            service.onWorldChange(returning, world("hub"), world("a"));
+            assertThat(inventory.getContents()).isSameAs(diamonds);
+            assertThat(table.getById(copy.getId()).getInventoryData()).isEqualTo("11 emeralds");
+            assertThat(table.getById(hub.getId()).getInventoryData()).isEqualTo("3 gold ingots");
+        }
+    }
+
+    @Test
+    void recoveryWriteFailureKeepsCarriedItems() {
+        startIsolation("a,b");
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b"));
+        Player returning = restartAfterBlockedCrossing();
+        mockQueryReturning(null);
+        when(mockDataOperator.updateCounted(any())).thenReturn(0);
+        assertThat(service.transition(returning, world("a"), world("hub")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        verify(returning, never()).setLevel(anyInt());
+        service.saveInventory(returning, "hub");
+        verify(mockDataOperator, never()).updateCounted(argThat(row -> row.getWorldGroup().equals("hub")));
+    }
+
+    @Test
+    void restartInBlockedWorld() {
+        startIsolation("a,b");
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b"));
+        Player returning = restartAfterBlockedCrossing();
+        mockQueryReturning(null);
+        service.onWorldChange(returning, world("a"), world("other"));
+        assertThat(writtenSnapshot().getWorldGroup()).startsWith("recovery/");
+        verify(returning).setLevel(0);
+    }
+
+    @Test
+    void rejoinDuringDetourCannotSaveThePreviousSession() {
+        startIsolation("a,b");
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        when(player.getEntityId()).thenReturn(10);
+        service.onWorldChange(player, world("hub"), world("a"));
+
+        // A new entity can still compare equal to the previous player by UUID.
+        when(player.getEntityId()).thenReturn(11);
+        WorldInventory hub = WorldInventory.create(player.getUniqueId(), "hub");
+        hub.setExperienceLevel(7);
+        mockQueryReturning(hub);
+        service.onWorldChange(player, world("a"), world("hub"));
+        verify(player).setLevel(7);
+        assertThat(writtenSnapshot().getWorldGroup()).startsWith("recovery/");
+    }
+
+    @Test
+    void failedReturnKeepsWritesBlocked() {
+        startIsolation("a,b");
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b"));
+        Player returning = restartAfterBlockedCrossing();
+        when(mockQueryReturning(null).first()).thenThrow(new IllegalStateException("offline")).thenReturn(null);
+        assertThat(service.transition(returning, world("a"), world("hub")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        service.saveInventory(returning, "hub");
+        service.onWorldChange(returning, world("hub"), world("a"));
+        assertThat(writtenSnapshot().getWorldGroup()).startsWith("recovery/");
+        verify(returning).setLevel(0);
+    }
+
+    @Test
+    void ambiguousGroups() {
+        when(mockDataOperator.query()).thenThrow(new AssertionError("Accessed storage for an ambiguous group"));
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b", "group_0=c,d", "e,f"));
+        service.init();
+
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        World hub = mock(World.class);
+        World target = mock(World.class);
+        when(hub.getName()).thenReturn("hub");
+        when(target.getName()).thenReturn("a");
+        service.onWorldChange(player, hub, target);
+        service.loadInventory(player, "d");
+        service.saveInventory(player, "e");
+        verifyNoInteractions(mockDataOperator);
+    }
+
+    @Test
+    void migrateOnce() throws Exception {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b", "c,d"));
+        service.init();
+
+        verify(mockConfig).setSharedWorldGroups(List.of("group_0=a,b", "group_1=c,d"));
+        verify(mockConfig).saveOperatorChange(any(String[].class));
+    }
+
+    @Test
+    void missingIdsAfterMigrationCannotReclaimOldKeys() {
+        when(mockConfig.isSharedWorldIdsMigrated()).thenReturn(true);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("c,d", "a,b"));
+        service.init();
+
+        service.loadInventory(mock(Player.class), "a");
+        verifyNoInteractions(mockDataOperator);
+        verify(UltiWorldsTestHelper.getMockLogger(), times(2)).error(contains("shared_worlds"));
+    }
+
+    @Test
+    void failedMigrationLeavesLegacyRecordsAlone() throws Exception {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        doThrow(new java.io.IOException("read only")).when(mockConfig).saveOperatorChange(any(String[].class));
+        service.init();
+
+        service.saveInventory(mock(Player.class), "a");
+        verifyNoInteractions(mockDataOperator);
+        verify(mockConfig).setSharedWorldGroups(List.of("a,b"));
+    }
+
+    @Test
+    void unreadableConfigCannotUseDefaultGroups() {
+        when(mockConfig.isLastLoadUnparseable()).thenReturn(true);
+        service.init();
+
+        service.loadInventory(mock(Player.class), "world");
+        verifyNoInteractions(mockDataOperator);
+        verify(UltiWorldsTestHelper.getMockLogger()).error(contains("shared_worlds"));
     }
 
     @AfterEach
