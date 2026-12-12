@@ -50,11 +50,9 @@ for UAT execution and issue reconciliation — the public description of these f
   `requireOp = true`, so no row below carries the suffix. Every admin-only row's Permission cell
   names the specific `ultiworlds.admin.*` (or `ultiworlds.use`) node the method checks by hand —
   see the Tier note above for why this is a hand-written check, not a framework attribute.
-- **Source:** `ClassName#member` — the class and member that actually reads or applies the
-  feature — for every Kind, `config` included: all 19 `config` rows below cite the reading
-  member. This module's one configuration file (`worlds.yml`) is a real
-  `@ConfigEntity`/`@ConfigEntry`-bound class, so a config row's Source cites whichever class and
-  method actually calls the generated getter — not the config class's own field declaration.
+- **Source:** cite `ClassName#member` for the code that reads or applies the feature.
+  Use the class name for a class-level annotation or a feature that concerns the whole class.
+  For a configuration key read through a generated getter, cite the member that calls it.
 - **Row order:** by section, then by ID ascending within the section.
 - **No manual prose:** no troubleshooting column, no explanatory paragraphs, no draft page text.
   A hazard noticed while reading becomes a negative checklist row, not a note here. Where a
@@ -163,7 +161,7 @@ Two remain below, and both are reachable: `WorldListPage` from bare `/world`, an
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultiworlds.gui.world-delete-confirm | `/world delete <name>` opens a three-row Grid titled with the world name. Its bottom row has red Cancel and green OK. OK re-checks the delete permission, configured default and case-insensitive protected list, then calls the same save-and-unload service used by the console. A success reports the save path and preserves the directory. The window expires after 30 seconds and is invalidated by a later removal attempt by this module; it does not recognise an externally replaced world under the same name. OK acts at most once and only in this open window, not on the matching slot in the player inventory below it. Cancel sends `worlds.command.delete.cancelled`; closing the window does nothing. | gui | `ultiworlds.world.delete` | ultiworlds.admin.delete | n/a | admin | detailed | WorldDeleteConfirmPage#confirm |
-| ultiworlds.gui.world-list-page | Paginated (45 items/page) world list: one icon per VISIBLE (non-hidden) world, lore showing description (one lore line per line of a multi-line description, `UltiKits/UltiWorlds#26`)/environment/player-count/time/weather/PVP/monster state, plus protected/locked/blocked indicators; clicking closes the GUI and, one tick later, outside the click event (so a post-teleport command that opens another module's window can open it, and a player who left in that tick is not teleported; `UltiKits/UltiWorlds#50`), teleports the viewer to that world via the same path as `/world tp` | gui | `ultiworlds.world.open-list` | n/a | n/a | player | detailed | WorldListPage#createWorldIcon |
+| ultiworlds.gui.world-list-page | Paginated (45 items/page) world list: one icon per VISIBLE (non-hidden) world, lore showing description (one lore line per line of a multi-line description, `UltiKits/UltiWorlds#26`)/environment/player-count/time/weather/PVP/monster state, plus protected/locked/blocked indicators; clicking closes the GUI and, one tick later, outside the click event (so a post-teleport command that opens another module's window can open it, and a player who left in that tick is not teleported; `UltiKits/UltiWorlds#50`), teleports the viewer to that world via the same path as `/world tp` | gui | `ultiworlds.world.open-list` | n/a | n/a | player | detailed | WorldListPage#worldIcon |
 
 ## Scheduled Tasks
 
