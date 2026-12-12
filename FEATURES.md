@@ -181,6 +181,9 @@ Two remain below, and both are reachable: `WorldListPage` from bare `/world`, an
 
 ## Scheduled Tasks
 
+The first check that finds an eligible world empty starts its timer. With checks every
+60 seconds and a 120-second limit, the check exactly 120 seconds later unloads it (#100).
+
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultiworlds.task.auto-unload-empty-worlds | Every `auto_unload.check_interval` seconds (default 60), when `auto_unload.enabled`, unload any non-protected world (per `protected_worlds` AND its own `WorldSettings#autoUnload` flag) that has had zero players for at least `auto_unload.unload_after` seconds | scheduled | the framework's config-bound `@Scheduled` on the check itself, bound to `auto_unload.check_interval` for both its period and its first delay, so the first check comes one interval after load; `/ul reload` applies a changed value keeping the task's place in its cycle, and refuses an out-of-range value, keeping the running interval and reporting the reload as partial (`UltiKits/UltiWorlds#38`: the check ran every 60 seconds whatever the key said; a one-second counting tick applied the key until this module declared `api-version: 630`) | n/a | n/a | internal | brief | WorldService#checkAutoUnloadEmptyWorlds |
