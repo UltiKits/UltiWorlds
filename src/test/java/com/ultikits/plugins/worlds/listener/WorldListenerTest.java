@@ -362,6 +362,8 @@ class WorldListenerTest {
                 "MOOSHROOM, BREEDING, true, false, true",
                 "DONKEY, NATURAL, false, true, false",
                 "COD, NATURAL, true, false, true",
+                "COD, BUCKET, false, false, false",
+                "AXOLOTL, BUCKET, false, false, false",
                 "BAT, NATURAL, true, false, true",
                 "ZOMBIE, COMMAND, false, false, false",
                 "COW, CUSTOM, false, false, false",

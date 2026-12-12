@@ -240,7 +240,7 @@ public class WorldListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     public void onCreatureSpawn(CreatureSpawnEvent event) {
         SpawnReason reason = event.getSpawnReason();
-        if (reason == SpawnReason.COMMAND || reason == SpawnReason.CUSTOM
+        if (reason == SpawnReason.COMMAND || reason == SpawnReason.CUSTOM || reason == SpawnReason.BUCKET
                 || reason == SpawnReason.SPAWNER_EGG || reason == SpawnReason.DISPENSE_EGG) {
             return;
         }
