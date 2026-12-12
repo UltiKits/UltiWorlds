@@ -258,6 +258,28 @@ class InventoryIsolationServiceTest {
         }
     }
 
+    @Test
+    void missingOffHandKeepsFullInventorySlot() {
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        ItemStack[] contents = new ItemStack[43];
+        contents[40] = mock(ItemStack.class);
+        var inventory = player.getInventory();
+        when(inventory.getContents()).thenReturn(new ItemStack[43]);
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData("full");
+        target.setArmorData("armor");
+        mockQueryReturning(target);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            codec.when(() -> ItemStackUtils.deserializeItems("full")).thenReturn(contents);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            service.loadInventory(player, "target");
+            verify(inventory).setContents(same(contents));
+            verify(inventory, never()).setItemInOffHand(null);
+        }
+    }
+
     @Nested
     @DisplayName("World Group Management")
     class WorldGroupManagement {

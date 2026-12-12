@@ -290,7 +290,8 @@ public class InventoryIsolationService {
             } else {
                 player.getInventory().setContents(state.contents());
                 player.getInventory().setArmorContents(state.armor());
-                player.getInventory().setItemInOffHand(state.hand());
+                // Older rows may carry the off-hand only in the full inventory.
+                if (row.getOffHandData() != null) player.getInventory().setItemInOffHand(state.hand());
             }
         }
         if (config.isSeparateEnderChest()) {
