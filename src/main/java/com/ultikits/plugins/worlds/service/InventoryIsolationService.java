@@ -133,10 +133,20 @@ public class InventoryIsolationService {
 
     private static final NamespacedKey RECOVERY = new NamespacedKey("ultiworlds", "inventory_recovery");
 
+    // Before the first isolated load, Bukkit can still hold the old group's live inventory.
+    private static final NamespacedKey SPLIT = new NamespacedKey("ultiworlds", "inventory_split");
+
+    private String liveOwner(Player player, String key) {
+        if (key.startsWith(WORLD_KEY) && !player.getPersistentDataContainer().has(SPLIT)) {
+            return legacyOwner(key.substring(WORLD_KEY.length()));
+        }
+        return key;
+    }
+
     public enum TransitionResult { UNCHANGED, SUCCESS, FAILED }
 
     public void saveInventory(Player player, String worldName) {
-        String group = inventoryKey(worldName);
+        String group = liveOwner(player, inventoryKey(worldName));
         if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
             WorldInventory stored = find(player.getUniqueId(), group);
@@ -303,6 +313,9 @@ public class InventoryIsolationService {
     private void applyOrRestore(Player player, Snapshot destination, Snapshot live) {
         try {
             apply(player, destination);
+            if (destination.row().getWorldGroup().startsWith(WORLD_KEY)) {
+                player.getPersistentDataContainer().set(SPLIT, PersistentDataType.BOOLEAN, true);
+            }
         } catch (RuntimeException failure) {
             try {
                 apply(player, live);
@@ -437,7 +450,7 @@ public class InventoryIsolationService {
         if (previous.equals(target)) return TransitionResult.UNCHANGED;
 
         var data = player.getPersistentDataContainer();
-        String source = legacyOwner(data.getOrDefault(OWNER, PersistentDataType.STRING, previous));
+        String source = legacyOwner(data.getOrDefault(OWNER, PersistentDataType.STRING, liveOwner(player, previous)));
         try {
             if (data.has(RECOVERY)) {
                 // Only the committed copy is trustworthy. Never save a partially restored player.

@@ -290,6 +290,38 @@ class InventoryIsolationServiceTest {
     }
 
     @Test
+    void groupNamedLogoutKeepsLegacyLiveItemsWithGroup(@TempDir Path dir) throws Exception {
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        service.init();
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory shared = WorldInventory.create(player.getUniqueId(), "group_0");
+        shared.setInventoryData("diamond");
+        shared.setArmorData("armor");
+        table.insert(shared);
+        ItemStack[] live = new ItemStack[36];
+        live[0] = mock(ItemStack.class);
+        when(player.getInventory().getContents()).thenReturn(live);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(live)).thenReturn("diamond");
+            codec.when(() -> ItemStackUtils.serializeItems(new ItemStack[4])).thenReturn("armor");
+            codec.when(() -> ItemStackUtils.deserializeItems("diamond")).thenReturn(live);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+
+            assertThat(service.transition(player, world("group_0"), world("a")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+            assertThat(table.getAll()).hasSize(1);
+            verify(player.getInventory(), never()).setContents(any());
+            assertThat(service.transition(player, world("a"), world("group_0")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+            verify(player.getInventory()).clear();
+            assertThat(table.getAll()).extracting(WorldInventory::getInventoryData).containsExactly("diamond");
+        }
+    }
+
+    @Test
     void groupNamedWorldSwapsWithoutTakingTheSharedRow(@TempDir Path dir) throws Exception {
         var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
         when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
@@ -305,6 +337,8 @@ class InventoryIsolationServiceTest {
 
         assertThat(service.areWorldsShared("a", "group_0")).isFalse();
         assertThat(service.areWorldsShared("a", "b")).isTrue();
+        service.loadInventory(player, "group_0");
+        service.init();
         when(player.getLevel()).thenReturn(7);
         assertThat(service.transition(player, world("group_0"), world("a")))
                 .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
