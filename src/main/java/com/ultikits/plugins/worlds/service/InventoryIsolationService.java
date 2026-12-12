@@ -118,7 +118,7 @@ public class InventoryIsolationService {
         if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
             WorldInventory stored = find(player.getUniqueId(), group);
-            write(snapshot(player, group, stored).row(), stored == null);
+            write(snapshot(player, group, stored).row(), stored == null, null);
         } catch (Exception e) {
             String message = WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"),
                     Arg.string("player", player.getName()));
@@ -182,12 +182,16 @@ public class InventoryIsolationService {
         return Objects.requireNonNull(ItemStackUtils.serializeItems(items), field + " serialization failed");
     }
 
-    private void write(WorldInventory snapshot, boolean fresh) {
+    private void write(WorldInventory snapshot, boolean fresh, String destinationId) {
         // A plain counted JSON update can still be waiting for its first disk checkpoint.
         dataOperator.transaction(() -> {
             if (fresh) dataOperator.insert(snapshot);
             int rows = dataOperator.updateCounted(snapshot);
             if (rows != 1) throw new IllegalStateException("Expected one source row, wrote " + rows);
+            // Make this the first transactional read so a repeatable-read snapshot cannot predate the write.
+            if (destinationId != null && dataOperator.getById(destinationId) == null) {
+                throw new IllegalStateException("Destination was deleted during the transfer");
+            }
         });
     }
 
@@ -195,7 +199,7 @@ public class InventoryIsolationService {
     private void rollback(WorldInventory written, WorldInventory previous, RuntimeException failure) {
         try {
             if (previous == null) dataOperator.transaction(() -> dataOperator.delById(written.getId()));
-            else write(previous, false);
+            else write(previous, false, null);
         } catch (RuntimeException rollbackFailure) {
             failure.addSuppressed(rollbackFailure);
         }
@@ -397,7 +401,7 @@ public class InventoryIsolationService {
             WorldInventory stored = find(player.getUniqueId(), source);
             Snapshot live = snapshot(player, source, stored);
             Snapshot destination = prepare(player.getUniqueId(), target, live);
-            write(live.row(), stored == null);
+            write(live.row(), stored == null, destination.row().getId());
             try {
                 applyOrRestore(player, destination, live);
             } catch (RuntimeException failure) {

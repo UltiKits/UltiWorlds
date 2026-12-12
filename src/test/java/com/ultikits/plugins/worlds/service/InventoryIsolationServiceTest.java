@@ -9,6 +9,10 @@ import com.ultikits.ultitools.interfaces.Query;
 
 import com.ultikits.ultitools.utils.ItemStackUtils;
 import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
+import com.ultikits.plugins.worlds.testsupport.InterleavingDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+import com.ultikits.ultitools.manager.DataSourceTransactionManager;
+import org.sqlite.SQLiteDataSource;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -310,6 +314,36 @@ class InventoryIsolationServiceTest {
         assertThat(table.getById(target.getId())).isEqualTo(target);
         verify(player.getInventory(), never()).setContents(any());
         verify(UltiWorldsTestHelper.getMockLogger()).error(contains("journal"), any(Exception.class));
+    }
+
+    @Test
+    void deletedDestinationRollsBackSourceWrite(@TempDir Path dir) throws Exception {
+        var db = new SQLiteDataSource();
+        db.setUrl("jdbc:sqlite:" + dir.resolve("inventory.db"));
+        var writer = new SQLiteDataOperator<>(db, WorldInventory.class);
+        writer.setTransactionManager(new DataSourceTransactionManager(db));
+        var other = new SQLiteDataOperator<>(db, WorldInventory.class);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setExperienceLevel(12);
+        writer.insert(source);
+        writer.insert(target);
+        var before = other.getById(source.getId());
+        var interleaved = new InterleavingDataOperator<>(writer, () -> other.delById(target.getId()), 1);
+        UltiWorldsTestHelper.setField(service, "dataOperator", interleaved);
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(interleaved.rowWrites()).isOne();
+        assertThat(other.getById(target.getId())).isNull();
+        assertThat(other.getById(source.getId())).isEqualTo(before);
+        verify(player, never()).setLevel(anyInt());
+        service.onWorldChange(player, world("target"), world("origin"));
+        assertThat(other.getById(target.getId())).isNull();
     }
 
     @Nested
