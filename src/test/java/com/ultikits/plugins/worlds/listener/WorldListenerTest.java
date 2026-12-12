@@ -9,6 +9,7 @@ import com.ultikits.plugins.worlds.service.WorldService;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.boss.DragonBattle;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -371,8 +372,14 @@ class WorldListenerTest {
                 "COW, DISPENSE_EGG, false, false, false"
         })
         void spawnRules(EntityType type, SpawnReason reason, boolean monsters, boolean animals, boolean cancelled) {
+            checkSpawn(type, reason, monsters, animals, false, cancelled);
+        }
+
+        private void checkSpawn(EntityType type, SpawnReason reason, boolean monsters, boolean animals,
+                                boolean battle, boolean cancelled) {
             World world = mock(World.class);
             when(world.getName()).thenReturn("world");
+            if (battle) when(world.getEnderDragonBattle()).thenReturn(mock(DragonBattle.class));
             WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
             settings.setMonstersEnabled(monsters);
             settings.setAnimalsEnabled(animals);
@@ -386,6 +393,17 @@ class WorldListenerTest {
             listener.onCreatureSpawn(event);
 
             verify(event, times(cancelled ? 1 : 0)).setCancelled(true);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+                "ENDER_DRAGON, DEFAULT, true, false",
+                "ENDER_DRAGON, DEFAULT, false, true",
+                "ENDER_DRAGON, SPAWNER, true, true",
+                "HUSK, DEFAULT, true, true"
+        })
+        void dragonBattleSpawns(EntityType type, SpawnReason reason, boolean battle, boolean cancelled) {
+            checkSpawn(type, reason, false, true, battle, cancelled);
         }
 
         @Test

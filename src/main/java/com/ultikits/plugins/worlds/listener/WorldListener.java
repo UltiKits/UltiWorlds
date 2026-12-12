@@ -15,6 +15,7 @@ import org.bukkit.entity.Ambient;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.WaterMob;
 import org.bukkit.event.Event;
@@ -248,7 +249,14 @@ public class WorldListener implements Listener {
         World world = event.getLocation().getWorld();
         if (world == null) return;
 
-        Class<? extends Entity> type = event.getEntityType().getEntityClass();
+        // The End fight needs its dragon to activate the exit portal after a kill.
+        EntityType entityType = event.getEntityType();
+        if (reason == SpawnReason.DEFAULT && entityType == EntityType.ENDER_DRAGON
+                && world.getEnderDragonBattle() != null) {
+            return;
+        }
+
+        Class<? extends Entity> type = entityType.getEntityClass();
         if (type == null) return;
 
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
