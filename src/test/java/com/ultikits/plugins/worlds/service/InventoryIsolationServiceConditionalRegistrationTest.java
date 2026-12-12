@@ -41,6 +41,23 @@ class InventoryIsolationServiceEnabledTest extends IsolationConfigDriftFixture {
     private InventoryIsolationService isolation;
 
     @Test
+    void lossyLegacyListIsNotMigrated() throws IOException {
+        var file = Path.of(module.getResourceFolderPath(), "config/worlds.yml").toFile();
+        var yaml = YamlConfiguration.loadConfiguration(file);
+        String groups = "world_isolation.shared_worlds";
+        yaml.set("world_isolation.shared_world_ids_migrated", false);
+        yaml.set(groups, java.util.Arrays.asList(null, "c,d"));
+        yaml.save(file);
+        config.reload();
+        assertThat(config.getSharedWorldGroups()).containsExactly("c,d");
+
+        isolation.init();
+
+        assertThat(YamlConfiguration.loadConfiguration(file).getList(groups)).isEqualTo(java.util.Arrays.asList(null, "c,d"));
+        assertThat(config.isSharedWorldIdsMigrated()).isFalse();
+    }
+
+    @Test
     void migratedIdsSurviveReorderingOnDisk() throws IOException {
         var file = Path.of(module.getResourceFolderPath(), "config/worlds.yml").toFile();
         var yaml = YamlConfiguration.loadConfiguration(file);

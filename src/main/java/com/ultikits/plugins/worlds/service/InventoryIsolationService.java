@@ -94,7 +94,8 @@ public class InventoryIsolationService {
         List<String> entries = config.getSharedWorldGroups();
         unavailable = config.isLastLoadUnparseable() || config.isLastInitIncomplete()
                 || !config.isPresentInFile(GROUPS) || entries == null
-                || entries.stream().anyMatch(Objects::isNull);
+                || entries.stream().anyMatch(Objects::isNull)
+                || (!config.isSharedWorldIdsMigrated() && !config.sharedGroupsMatchFile());
         if (unavailable) {
             plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.group_mapping_unavailable")));
             return;

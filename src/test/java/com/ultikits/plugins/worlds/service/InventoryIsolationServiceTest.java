@@ -46,6 +46,7 @@ class InventoryIsolationServiceTest {
         service = new InventoryIsolationService();
         mockConfig = UltiWorldsTestHelper.createDefaultConfig();
         when(mockConfig.isPresentInFile("world_isolation.shared_worlds")).thenReturn(true);
+        when(mockConfig.sharedGroupsMatchFile()).thenReturn(true);
         mockDataOperator = mock(DataOperator.class);
 
         UltiWorldsTestHelper.setField(service, "config", mockConfig);
@@ -184,16 +185,6 @@ class InventoryIsolationServiceTest {
         service.saveInventory(mock(Player.class), "a");
         verifyNoInteractions(mockDataOperator);
         verify(mockConfig).setSharedWorldGroups(List.of("a,b"));
-    }
-
-    @Test
-    void missingLegacyEntryDoesNotShiftLaterIds() {
-        when(mockConfig.getSharedWorldGroups()).thenReturn(Arrays.asList(null, "a,b"));
-        service.init();
-
-        service.loadInventory(mock(Player.class), "a");
-        verifyNoInteractions(mockDataOperator);
-        verify(mockConfig, never()).setSharedWorldGroups(anyList());
     }
 
     @Test
