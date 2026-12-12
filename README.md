@@ -27,6 +27,7 @@ Requires UltiTools-API 7.1.0 or later; an older framework refuses to load this m
 - 若模块确认位置记录指向的目录已不在，`/world load <名称>` 会提示可用 `/world create <名称>` 新建；新建成功后以新 UUID 覆盖旧位置记录。若目录仍在但 UUID 不符或路径被重定向，加载和同名创建都会拒绝。若 `/world create` 打开了已验证的现有存档，回复会说明种子和世界类型参数未生效。
 - `/world create` 和 `/world delete` 都不会代替导入。新旧布局同名或环境不明确时，请离线检查备份，不要绕过拒绝。
 - 升级前备份隔离背包数据库。7.x 写出的物品数据不能由 6.x 读取，回退时需要升级前的备份。
+- 启用 `world_isolation.separate_effects` 时，新版可读取旧记录，但每个药水效果会写入六个字段。只支持五个字段的旧版读取这些记录时会拒绝整次背包切换。升级前备份隔离背包数据库，所有共享该库的服务器都升级后再恢复运行。回退时恢复升级前的备份，这会丢失备份后的背包变更。
 
 ### ✨ 功能特性
 
@@ -272,6 +273,7 @@ world_isolation:
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
 - Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. Removing an already loaded world does not traverse its directory.
 - Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
+- With `world_isolation.separate_effects` enabled, this build reads older records and writes six fields per potion effect. When older builds that accept at most five fields read these records, the entire inventory swap fails. Back up the isolated inventory database before upgrading and upgrade all servers sharing it before resuming play. For rollback, restore the pre-upgrade backup. This discards inventory changes made since the backup.
 
 - **First creation of world settings uses a stable ID to prevent same-name duplicate rows; existing rows are not migrated.**
   Existing row IDs and settings are retained. Same-name duplicates created before upgrading are not merged or deleted;
