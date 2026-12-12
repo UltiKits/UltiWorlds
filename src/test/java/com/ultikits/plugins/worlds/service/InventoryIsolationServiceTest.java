@@ -8,6 +8,10 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 
 import com.ultikits.ultitools.utils.ItemStackUtils;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.World;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,6 +52,7 @@ class InventoryIsolationServiceTest {
         service = new InventoryIsolationService();
         mockConfig = UltiWorldsTestHelper.createDefaultConfig();
         mockDataOperator = mock(DataOperator.class);
+        doCallRealMethod().when(mockDataOperator).transaction(any(Runnable.class));
 
         UltiWorldsTestHelper.setField(service, "config", mockConfig);
         UltiWorldsTestHelper.setField(service, "dataOperator", mockDataOperator);
@@ -278,6 +283,33 @@ class InventoryIsolationServiceTest {
             verify(inventory).setContents(same(contents));
             verify(inventory, never()).setItemInOffHand(null);
         }
+    }
+
+    @Test
+    void jsonJournalFailureKeepsLiveInventory(@TempDir Path dir) throws Exception {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        UltiWorldsTestHelper.setField(service, "dataOperator", table);
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        source.setInventoryData("old");
+        table.insert(source);
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData(ItemStackUtils.serializeItems(new ItemStack[36]));
+        target.setArmorData(ItemStackUtils.serializeItems(new ItemStack[4]));
+        target.setEnderChestData(ItemStackUtils.serializeItems(new ItemStack[27]));
+        table.insert(target);
+        table.flush();
+        // A regular file blocks journal creation even when the test can bypass permission bits.
+        Path journal = dir.resolve("items.ultitools-journal");
+        if (Files.isDirectory(journal)) Files.move(journal, dir.resolve("previous-journal"));
+        Files.createFile(journal);
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(table.getById(source.getId())).isEqualTo(source);
+        assertThat(table.getById(target.getId())).isEqualTo(target);
+        verify(player.getInventory(), never()).setContents(any());
+        verify(UltiWorldsTestHelper.getMockLogger()).error(contains("journal"), any(Exception.class));
     }
 
     @Nested

@@ -183,20 +183,18 @@ public class InventoryIsolationService {
     }
 
     private void write(WorldInventory snapshot, boolean fresh) {
-        if (fresh) dataOperator.insert(snapshot);
-        try {
+        // A plain counted JSON update can still be waiting for its first disk checkpoint.
+        dataOperator.transaction(() -> {
+            if (fresh) dataOperator.insert(snapshot);
             int rows = dataOperator.updateCounted(snapshot);
             if (rows != 1) throw new IllegalStateException("Expected one source row, wrote " + rows);
-        } catch (RuntimeException failure) {
-            if (fresh) rollback(snapshot, null, failure);
-            throw failure;
-        }
+        });
     }
 
-    // Compensate only after a new insert or a confirmed write followed by a failed restore.
+    // Compensate a committed write only after a failed restore.
     private void rollback(WorldInventory written, WorldInventory previous, RuntimeException failure) {
         try {
-            if (previous == null) dataOperator.delById(written.getId());
+            if (previous == null) dataOperator.transaction(() -> dataOperator.delById(written.getId()));
             else write(previous, false);
         } catch (RuntimeException rollbackFailure) {
             failure.addSuppressed(rollbackFailure);
