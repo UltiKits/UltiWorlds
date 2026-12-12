@@ -324,6 +324,8 @@ public class WorldListener implements Listener {
     public void onPlayerChangeWorld(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
         World world = player.getWorld();
+        // An earlier join or world-change handler may already have redirected the player.
+        worldService.resetEmptyWorldTimer(event.getFrom().getName());
         worldService.resetEmptyWorldTimer(world.getName());
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
         

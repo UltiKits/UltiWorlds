@@ -1359,7 +1359,7 @@ class WorldServiceTest {
     class AutoUnloadEmptyWorlds {
 
         @ParameterizedTest
-        @ValueSource(strings = {"change", "join", "load"})
+        @ValueSource(strings = {"change", "join", "load", "join-redirect"})
         void visitBetweenChecksRestartsTimer(String event) throws Exception {
             AtomicLong seconds = new AtomicLong();
             UltiWorldsTestHelper.setField(worldService, "clock", (LongSupplier) () -> seconds.get() * 1000L);
@@ -1382,19 +1382,27 @@ class WorldServiceTest {
                 seconds.set(60);
                 worldService.checkAutoUnloadEmptyWorlds();
 
-                seconds.set(70);
+                seconds.set("join-redirect".equals(event) ? 115 : 70);
                 if ("load".equals(event)) {
                     listener.onWorldLoad(new WorldLoadEvent(world));
                 } else {
                     Player visitor = mock(Player.class);
+                    World lobby = mock(World.class);
+                    when(lobby.getName()).thenReturn("world");
                     when(visitor.getWorld()).thenReturn(world);
                     players.add(visitor);
-                    if ("join".equals(event)) {
+                    if ("change".equals(event)) {
+                        listener.onPlayerChangeWorld(new PlayerChangedWorldEvent(visitor, lobby));
+                    } else {
                         PlayerJoinEvent join = mock(PlayerJoinEvent.class);
                         when(join.getPlayer()).thenReturn(visitor);
+                        if ("join-redirect".equals(event)) {
+                            // A LOW priority join handler teleports the player before our join handler runs.
+                            players.clear();
+                            when(visitor.getWorld()).thenReturn(lobby);
+                            listener.onPlayerChangeWorld(new PlayerChangedWorldEvent(visitor, world));
+                        }
                         listener.onPlayerJoin(join);
-                    } else {
-                        listener.onPlayerChangeWorld(new PlayerChangedWorldEvent(visitor, mock(World.class)));
                     }
                     seconds.set(115);
                     players.clear();
