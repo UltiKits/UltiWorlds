@@ -14,7 +14,9 @@ for real-machine verification, not user-facing documentation.
 - **Columns:** `ID`, `Preconditions`, `Steps`, `Expected`, `Layer`, `Covers`.
 - **ID:** cites its `FEATURES.md` ID verbatim. A negative case suffixes the checklist ID only,
   as `.neg-<slug>` — a negative case still tests the same feature, so the base ID is unchanged.
-  One exception: `ultiworlds.task.auto-unload.reload-interval` and its
+  The scheduled checks have two exceptions. `ultiworlds.task.auto-unload-empty-worlds.exact-timeout`
+  tests the inclusive time limit of `ultiworlds.task.auto-unload-empty-worlds` separately
+  because it needs a debugger. `ultiworlds.task.auto-unload.reload-interval` and its
   `.neg-out-of-range` case test how `/ul reload` applies `auto_unload.check_interval` to the
   framework-bound check — the features `ultiworlds.task.auto-unload-empty-worlds` and
   `ultiworlds.config.worlds.auto_unload.check_interval` together. `FEATURES.md` keeps one
