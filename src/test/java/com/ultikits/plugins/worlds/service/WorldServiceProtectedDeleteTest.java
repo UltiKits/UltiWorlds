@@ -40,7 +40,7 @@ import static org.mockito.Mockito.when;
  * protected.
  *
  * <p>Every refusal below is asserted at the <em>service</em> level rather than at the command,
- * because the command is not the only caller: {@code WorldDeleteConfirmPage#onConfirm} calls
+ * because the command is not the only caller: {@code WorldDeleteConfirmPage#confirm} calls
  * {@link WorldService#deleteWorld(String)} directly. A guard living only in {@code WorldCommand}
  * would leave that path, and any future one, unprotected.
  *
