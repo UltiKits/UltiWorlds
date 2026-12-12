@@ -40,6 +40,8 @@ public class InventoryIsolationService {
     private static final String GROUPS = "world_isolation.shared_worlds";
     private static final String MIGRATED = "world_isolation.shared_world_ids_migrated";
     private final Set<String> blockedWorlds = new HashSet<>();
+    // Only a continuous player session can vouch for items carried through a blocked world.
+    private final Map<Player, Integer> detourEntityIds = new WeakHashMap<>();
     private boolean unavailable;
 
     @Autowired
@@ -90,6 +92,7 @@ public class InventoryIsolationService {
 
     private void parseWorldGroups() {
         worldGroupCache.clear();
+        detourEntityIds.clear();
         blockedWorlds.clear();
         List<String> entries = config.getSharedWorldGroups();
         unavailable = config.isLastLoadUnparseable() || config.isLastInitIncomplete()
@@ -457,18 +460,31 @@ public class InventoryIsolationService {
         // A failed transfer already has a trusted group, even while passing through a
         // blocked world. Otherwise keep the origin world until its group can be resolved.
         String owner = data.get(OWNER, PersistentDataType.STRING);
-        String origin = data.getOrDefault(INVENTORY_ORIGIN, PersistentDataType.STRING, from.getName());
+        String pending = data.get(INVENTORY_ORIGIN, PersistentDataType.STRING);
+        String origin = pending == null ? from.getName() : pending;
         if (isBlocked(to.getName()) || (owner == null && isBlocked(origin))) {
-            if (owner == null) data.set(INVENTORY_ORIGIN, PersistentDataType.STRING, origin);
+            if (owner == null && pending == null) {
+                data.set(INVENTORY_ORIGIN, PersistentDataType.STRING, origin);
+                if (!isBlocked(origin)) detourEntityIds.put(player, player.getEntityId());
+            }
             return TransitionResult.FAILED;
         }
         String previous = getWorldGroup(origin);
         String target = getWorldGroup(to.getName());
-        if (data.has(INVENTORY_ORIGIN)) data.remove(INVENTORY_ORIGIN);
-        if (previous.equals(target) && !isBlocked(origin)) return TransitionResult.UNCHANGED;
-
         String source = owner == null ? previous : owner;
         try {
+            if (pending != null) {
+                // A persisted world name does not prove this session loaded its inventory.
+                // Keep the marker through any failure so a later crossing must retry the load.
+                if (!Objects.equals(detourEntityIds.remove(player), player.getEntityId())) {
+                    Snapshot current = snapshot(player, source, null);
+                    applyOrRestore(player, prepare(player.getUniqueId(), target, current), current);
+                    data.remove(INVENTORY_ORIGIN);
+                    return TransitionResult.SUCCESS;
+                }
+                data.remove(INVENTORY_ORIGIN);
+            }
+            if (previous.equals(target) && !isBlocked(origin)) return TransitionResult.UNCHANGED;
             if (data.has(RECOVERY)) {
                 // Only the committed copy is trustworthy. Never save a partially restored player.
                 if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
@@ -501,7 +517,7 @@ public class InventoryIsolationService {
             data.remove(OWNER);
             return TransitionResult.SUCCESS;
         } catch (Exception failure) {
-            data.set(OWNER, PersistentDataType.STRING, source);
+            if (!data.has(INVENTORY_ORIGIN)) data.set(OWNER, PersistentDataType.STRING, source);
             plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
                     Arg.string("player", player.getName()), Arg.string("source", source),
                     Arg.string("target", target), Arg.string("reason", failure.toString())), failure);

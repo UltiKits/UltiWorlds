@@ -124,20 +124,116 @@ class InventoryIsolationServiceTest {
         verifyNoInteractions(mockDataOperator);
     }
 
+    private Player restartAfterBlockedCrossing() {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        service.onWorldChange(player, world("hub"), world("a"));
+        Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
+        player.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
+        service.init();
+        return returning;
+    }
+
+    @Test
+    void failedMigrationRestoresStoredInventory(@TempDir Path dir) throws Exception {
+        var db = new SQLiteDataSource();
+        db.setUrl("jdbc:sqlite:" + dir.resolve("inventory.db"));
+        var table = new SQLiteDataOperator<>(db, WorldInventory.class);
+        table.setTransactionManager(new DataSourceTransactionManager(db));
+        when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        doThrow(new java.io.IOException("read only")).doNothing()
+                .when(mockConfig).saveOperatorChange(any(String[].class));
+        service.init();
+
+        UUID id = UUID.randomUUID();
+        WorldInventory hub = WorldInventory.create(id, "hub");
+        hub.setInventoryData("3 gold ingots");
+        hub.setArmorData("armor");
+        table.insert(hub);
+        WorldInventory group = WorldInventory.create(id, "group_0");
+        group.setInventoryData("diamonds");
+        group.setArmorData("armor");
+        table.insert(group);
+        var before = table.getById(hub.getId());
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", id);
+        service.onWorldChange(player, world("hub"), world("a"));
+        assertThat(table.getById(hub.getId())).isEqualTo(before);
+
+        service.init();
+        assertThat(service.getWorldGroup("a")).isEqualTo("group_0");
+        Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", id);
+        player.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
+        var inventory = returning.getInventory();
+        ItemStack[] emeralds = inventory.getContents();
+        ItemStack[] gold = new ItemStack[36];
+        ItemStack[] diamonds = new ItemStack[36];
+        emeralds[0] = mock(ItemStack.class, "11 emeralds");
+        gold[0] = mock(ItemStack.class, "3 gold ingots");
+        diamonds[0] = mock(ItemStack.class, "diamonds");
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenAnswer(call -> {
+                ItemStack[] items = call.getArgument(0);
+                return items == emeralds ? "11 emeralds" : items == gold ? "3 gold ingots" : "armor";
+            });
+            codec.when(() -> ItemStackUtils.deserializeItems("3 gold ingots")).thenReturn(gold);
+            codec.when(() -> ItemStackUtils.deserializeItems("diamonds")).thenReturn(diamonds);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            doAnswer(call -> {
+                doReturn((ItemStack[]) call.getArgument(0)).when(inventory).getContents();
+                return null;
+            }).when(inventory).setContents(any());
+
+            service.onWorldChange(returning, world("a"), world("hub"));
+            assertThat(table.getById(hub.getId())).isEqualTo(before);
+            assertThat(inventory.getContents()).isSameAs(gold);
+            service.onWorldChange(returning, world("hub"), world("a"));
+            assertThat(inventory.getContents()).isSameAs(diamonds);
+            assertThat(table.getById(hub.getId()).getInventoryData()).isEqualTo("3 gold ingots");
+        }
+    }
+
     @Test
     void restartInBlockedWorld() {
         startIsolation("a,b");
-        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b"));
+        Player returning = restartAfterBlockedCrossing();
         mockQueryReturning(null);
+        service.onWorldChange(returning, world("a"), world("other"));
+        verify(mockDataOperator, never()).updateCounted(any());
+        verify(mockDataOperator, never()).insert(any());
+        verify(returning).setLevel(0);
+    }
+
+    @Test
+    void rejoinDuringDetourCannotSaveThePreviousSession() {
+        startIsolation("a,b");
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        when(player.getEntityId()).thenReturn(10);
         service.onWorldChange(player, world("hub"), world("a"));
 
-        startIsolation("group_0=a,b");
-        Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
-        player.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
-        service.onWorldChange(returning, world("a"), world("hub"));
-        verifyNoInteractions(mockDataOperator);
+        // A new entity can still compare equal to the previous player by UUID.
+        when(player.getEntityId()).thenReturn(11);
+        WorldInventory hub = WorldInventory.create(player.getUniqueId(), "hub");
+        hub.setExperienceLevel(7);
+        mockQueryReturning(hub);
+        service.onWorldChange(player, world("a"), world("hub"));
+        verify(player).setLevel(7);
+        verify(mockDataOperator, never()).updateCounted(any());
+    }
+
+    @Test
+    void failedReturnKeepsWritesBlocked() {
+        startIsolation("a,b");
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b"));
+        Player returning = restartAfterBlockedCrossing();
+        when(mockQueryReturning(null).first()).thenThrow(new IllegalStateException("offline")).thenReturn(null);
+        assertThat(service.transition(returning, world("a"), world("hub")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        service.saveInventory(returning, "hub");
         service.onWorldChange(returning, world("hub"), world("a"));
-        assertThat(writtenSnapshot().getWorldGroup()).isEqualTo("hub");
+        verify(mockDataOperator, never()).updateCounted(any());
+        verify(mockDataOperator, never()).insert(any());
         verify(returning).setLevel(0);
     }
 
