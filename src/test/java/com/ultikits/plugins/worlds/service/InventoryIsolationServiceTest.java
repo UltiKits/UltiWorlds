@@ -1521,7 +1521,7 @@ class InventoryIsolationServiceTest {
     void failedRegroupKeepsTheLastSuccessfulGroupAcrossRejoin() throws Exception {
         Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
         join(player, "hub");
-        mockQueryReturning(null);
+        var query = mockQueryReturning(null);
         service.onWorldChange(player, world("hub"), world("moved"));
         clearInvocations(mockDataOperator);
 
@@ -1539,6 +1539,11 @@ class InventoryIsolationServiceTest {
         service.saveInventory(returning, "moved");
         verify(mockDataOperator, times(1)).query();
         verify(mockDataOperator, never()).updateCounted(any());
+
+        doReturn(query).when(mockDataOperator).query();
+        service.onWorldChange(returning, world("moved"), world("third"));
+        assertThat(writtenSnapshot().getWorldGroup()).isEqualTo("moved");
+        verify(query, never()).eq("group_0");
     }
 
     @Test
