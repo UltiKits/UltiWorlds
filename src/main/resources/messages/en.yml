@@ -204,6 +204,7 @@ worlds.log.storage.reason.canonical_name_protected: "Paper reported a built-in o
 worlds.log.storage.reason.unload_refused: "Paper refused to unload the world"
 worlds.log.removed_key_check_failed: "Could not check <file> for removed configuration keys; the module continues without that check."
 worlds.log.inventory.save_failed: "Failed to save inventory for <player>"
+worlds.log.inventory.unknown_effect: "Skipped unknown potion effect <effect> while restoring inventory for <player>"
 worlds.log.inventory.load_failed: "Failed to load inventory for <player>"
 worlds.removed_key_warning: "<file> still contains '<key>', which this version of UltiWorlds no longer reads. <reason> Delete the key from the file to silence this warning."
 worlds.removed_key_reason_gui_title: "Nothing ever read it: to customize the world list title, set worlds.gui.title in this module's messages/en.yml override."

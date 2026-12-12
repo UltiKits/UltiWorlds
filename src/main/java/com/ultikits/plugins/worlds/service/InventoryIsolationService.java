@@ -15,6 +15,7 @@ import com.ultikits.ultitools.utils.ItemStackUtils;
 
 import org.bukkit.NamespacedKey;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -220,7 +221,7 @@ public class InventoryIsolationService {
         if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
             Snapshot live = snapshot(player, getWorldGroup(player.getWorld().getName()), null);
-            Snapshot destination = prepare(player.getUniqueId(), group, live);
+            Snapshot destination = prepare(player, group, live);
             applyOrRestore(player, destination, live);
             player.getPersistentDataContainer().set(LIVE_GROUP, PersistentDataType.STRING, group);
         } catch (Exception failure) {
@@ -229,10 +230,10 @@ public class InventoryIsolationService {
         }
     }
 
-    private Snapshot prepare(UUID player, String group, Snapshot live) {
-        WorldInventory row = find(player, group);
+    private Snapshot prepare(Player player, String group, Snapshot live) {
+        WorldInventory row = find(player.getUniqueId(), group);
         if (row == null) {
-            return new Snapshot(WorldInventory.create(player, group), null, null, null, null, List.of());
+            return new Snapshot(WorldInventory.create(player.getUniqueId(), group), null, null, null, null, List.of());
         }
         validate(row);
         ItemStack[] contents = null;
@@ -249,7 +250,7 @@ public class InventoryIsolationService {
         ItemStack[] chest = config.isSeparateEnderChest()
                 ? decode(row.getEnderChestData(), live.chest().length, "ender chest") : null;
         return new Snapshot(row, contents, armor, hand, chest,
-                config.isSeparateEffects() ? decodeEffects(row.getEffectsData()) : List.of());
+                config.isSeparateEffects() ? decodeEffects(row.getEffectsData(), player) : List.of());
     }
 
     private static ItemStack[] decode(String data, int size, String field) {
@@ -352,7 +353,7 @@ public class InventoryIsolationService {
         StringBuilder sb = new StringBuilder();
         for (PotionEffect effect : effects) {
             if (sb.length() > 0) sb.append(";");
-            sb.append(effect.getType().getName())
+            sb.append(effect.getType().getKey())
               .append(",")
               .append(effect.getDuration())
               .append(",")
@@ -367,13 +368,23 @@ public class InventoryIsolationService {
         return sb.toString();
     }
     
-    private static List<PotionEffect> decodeEffects(String data) {
+    private static PotionEffectType resolveEffect(String name) {
+        NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
+        PotionEffectType type = key == null ? null : Registry.MOB_EFFECT.get(key);
+        if (type != null) return type;
+        // Older snapshots used Bukkit names such as JUMP for minecraft:jump_boost.
+        for (PotionEffectType candidate : Registry.MOB_EFFECT) {
+            if (candidate.getName().equalsIgnoreCase(name)) return candidate;
+        }
+        return null;
+    }
+
+    private List<PotionEffect> decodeEffects(String data, Player player) {
         if (data == null || data.isEmpty()) return List.of();
         List<PotionEffect> effects = new ArrayList<>();
         for (String encoded : data.split(";", -1)) {
             String[] parts = encoded.split(",", -1);
             if (parts.length < 3 || parts.length > 6) throw new IllegalArgumentException("Invalid effect");
-            PotionEffectType type = Objects.requireNonNull(PotionEffectType.getByName(parts[0]), "Unknown effect");
             int duration = Integer.parseInt(parts[1]);
             int amplifier = Integer.parseInt(parts[2]);
             if (duration < -1 || !inRange(amplifier, 0, 255)) {
@@ -382,6 +393,12 @@ public class InventoryIsolationService {
             boolean ambient = parts.length > 3 && flag(parts[3]);
             boolean particles = parts.length <= 4 || flag(parts[4]);
             boolean icon = parts.length > 5 ? flag(parts[5]) : particles;
+            PotionEffectType type = resolveEffect(parts[0]);
+            if (type == null) {
+                plugin.getLogger().warn(WorldText.plain(messages, messages.key("worlds.log.inventory.unknown_effect"),
+                        Arg.string("effect", parts[0]), Arg.string("player", player.getName())));
+                continue;
+            }
             effects.add(new PotionEffect(type, duration, amplifier, ambient, particles, icon));
         }
         return effects;
@@ -436,7 +453,7 @@ public class InventoryIsolationService {
                 // Only the committed copy is trustworthy. Never save a partially restored player.
                 if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
                 Snapshot current = snapshot(player, source, null);
-                Snapshot saved = prepare(player.getUniqueId(), source, current);
+                Snapshot saved = prepare(player, source, current);
                 if (saved.row().getId() == null) throw new IllegalStateException("Recovery row is missing");
                 applyOrRestore(player, saved, current);
                 data.remove(RECOVERY);
@@ -455,7 +472,7 @@ public class InventoryIsolationService {
     private TransitionResult transfer(Player player, String source, String target) {
         WorldInventory stored = find(player.getUniqueId(), source);
         Snapshot live = snapshot(player, source, stored);
-        Snapshot destination = prepare(player.getUniqueId(), target, live);
+        Snapshot destination = prepare(player, target, live);
         write(live.row(), stored == null, destination.row().getId());
         try {
             applyOrRestore(player, destination, live);

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,7 +30,6 @@ import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.junit.jupiter.api.*;
-import org.mockito.MockedStatic;
 
 import java.util.*;
 
@@ -241,6 +241,70 @@ class InventoryIsolationServiceTest {
         order.verify(player.getInventory()).setContents(same(live));
         order.verify(mockDataOperator).updateCounted(eq(source));
         assertThat(source.getInventoryData()).isEqualTo("old");
+    }
+
+    @Test
+    void roundTripRegistryKeys() {
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateEffects()).thenReturn(true);
+        Player player = UltiWorldsTestHelper.createMockPlayer("IconTest", UUID.randomUUID());
+        var effects = Registry.MOB_EFFECT.stream()
+                .map(type -> new PotionEffect(type, 600, 1, false, false, true)).toList();
+        doReturn(effects).when(player).getActivePotionEffects();
+        mockQueryReturning(WorldInventory.create(player.getUniqueId(), "world"));
+        service.saveInventory(player, "world");
+        WorldInventory saved = writtenSnapshot();
+        assertThat(saved.getEffectsData()).contains("minecraft:jump_boost,600,1,false,false,true");
+        mockQueryReturning(saved);
+        service.loadInventory(player, "world");
+        var restored = org.mockito.ArgumentCaptor.forClass(PotionEffect.class);
+        verify(player, times(effects.size())).addPotionEffect(restored.capture());
+        assertThat(restored.getAllValues()).containsExactlyElementsOf(effects);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"minecraft:jump_boost,jump_boost", "jump_boost,jump_boost", "JUMP,jump_boost",
+            "SLOW,slowness", "FAST_DIGGING,haste", "SLOW_DIGGING,mining_fatigue",
+            "INCREASE_DAMAGE,strength", "HEAL,instant_health", "HARM,instant_damage",
+            "CONFUSION,nausea", "DAMAGE_RESISTANCE,resistance", "UNLUCK,unluck"})
+    void restoreEffectNames(String stored, String key) {
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateEffects()).thenReturn(true);
+        Player player = UltiWorldsTestHelper.createMockPlayer("IconTest", UUID.randomUUID());
+        WorldInventory row = WorldInventory.create(player.getUniqueId(), "world");
+        row.setEffectsData(stored + ",600,1,false,true");
+        mockQueryReturning(row);
+        service.loadInventory(player, "world");
+        verify(player).addPotionEffect(argThat(effect -> effect.getType().getKey().getKey().equals(key)));
+    }
+
+    @Test
+    void unknownEffectDoesNotBlockTransfer() {
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateEffects()).thenReturn(true);
+        Player player = UltiWorldsTestHelper.createMockPlayer("IconTest", UUID.randomUUID());
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData("saved");
+        target.setArmorData("armor");
+        target.setEffectsData("SPEED,600,1;missing:gone,100,0;jump_boost,200,1,true,false,true");
+        when(mockQueryReturning(null).first()).thenReturn(null, target);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            ItemStack[] items = new ItemStack[36];
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            codec.when(() -> ItemStackUtils.deserializeItems("saved")).thenReturn(items);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            assertThat(service.transition(player, world("origin"), world("target")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+            verify(player.getInventory()).setContents(same(items));
+            var restored = org.mockito.ArgumentCaptor.forClass(PotionEffect.class);
+            verify(player, times(2)).addPotionEffect(restored.capture());
+            assertThat(restored.getAllValues()).extracting(PotionEffect::getType)
+                    .containsExactly(PotionEffectType.SPEED, PotionEffectType.JUMP_BOOST);
+            verify(UltiWorldsTestHelper.getMockLogger()).warn(argThat((String message) ->
+                    message.contains("missing:gone") && message.contains("IconTest")));
+        }
     }
 
     @Test
@@ -837,9 +901,7 @@ class InventoryIsolationServiceTest {
 
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
 
-            PotionEffectType speedType = mock(PotionEffectType.class);
-            when(speedType.getName()).thenReturn("SPEED");
-            PotionEffect speedEffect = new PotionEffect(speedType, 600, 1, false, particles, icon);
+            PotionEffect speedEffect = new PotionEffect(PotionEffectType.SPEED, 600, 1, false, particles, icon);
             doReturn(Collections.singletonList(speedEffect)).when(player).getActivePotionEffects();
 
             WorldInventory inventory = UltiWorldsTestHelper.createSampleWorldInventory(
@@ -849,10 +911,7 @@ class InventoryIsolationServiceTest {
             service.saveInventory(player, "world");
 
             mockQueryReturning(writtenSnapshot());
-            try (var potionTypes = mockStatic(PotionEffectType.class)) {
-                potionTypes.when(() -> PotionEffectType.getByName("SPEED")).thenReturn(speedType);
-                service.loadInventory(player, "world");
-            }
+            service.loadInventory(player, "world");
 
             var restored = org.mockito.ArgumentCaptor.forClass(PotionEffect.class);
             verify(player).addPotionEffect(restored.capture());
@@ -1045,12 +1104,7 @@ class InventoryIsolationServiceTest {
             inventory.setEffectsData("SPEED,600,1,false," + particles);
             mockQueryReturning(inventory);
 
-            PotionEffectType speedType = mock(PotionEffectType.class);
-            try (MockedStatic<PotionEffectType> potionTypes = mockStatic(PotionEffectType.class)) {
-                potionTypes.when(() -> PotionEffectType.getByName("SPEED")).thenReturn(speedType);
-
-                service.loadInventory(player, "world");
-            }
+            service.loadInventory(player, "world");
 
             // Should clear existing effects
             verify(player).removePotionEffect(slowType);
@@ -1130,12 +1184,7 @@ class InventoryIsolationServiceTest {
             inventory.setEffectsData("SPEED,600,1"); // only 3 parts, no ambient/particles
             mockQueryReturning(inventory);
 
-            PotionEffectType speedType = mock(PotionEffectType.class);
-            try (MockedStatic<PotionEffectType> potionTypes = mockStatic(PotionEffectType.class)) {
-                potionTypes.when(() -> PotionEffectType.getByName("SPEED")).thenReturn(speedType);
-
-                service.loadInventory(player, "world");
-            }
+            service.loadInventory(player, "world");
 
             verify(player).addPotionEffect(any(PotionEffect.class));
         }
@@ -1161,12 +1210,7 @@ class InventoryIsolationServiceTest {
             inventory.setEffectsData("SPEED,600,1,true"); // 4 parts: no particles flag
             mockQueryReturning(inventory);
 
-            PotionEffectType speedType = mock(PotionEffectType.class);
-            try (MockedStatic<PotionEffectType> potionTypes = mockStatic(PotionEffectType.class)) {
-                potionTypes.when(() -> PotionEffectType.getByName("SPEED")).thenReturn(speedType);
-
-                service.loadInventory(player, "world");
-            }
+            service.loadInventory(player, "world");
 
             verify(player).addPotionEffect(any(PotionEffect.class));
         }
@@ -1192,7 +1236,6 @@ class InventoryIsolationServiceTest {
             inventory.setEffectsData("NONEXISTENT_EFFECT,600,1,false,true"); // unknown type
             mockQueryReturning(inventory);
 
-            // Reject the invalid snapshot without changing effects
             service.loadInventory(player, "world");
 
             verify(player, never()).addPotionEffect(any(org.bukkit.potion.PotionEffect.class));
@@ -1272,14 +1315,7 @@ class InventoryIsolationServiceTest {
             inventory.setEffectsData("SPEED,600,1,false,true;REGENERATION,200,0,true,true");
             mockQueryReturning(inventory);
 
-            PotionEffectType speedType = mock(PotionEffectType.class);
-            PotionEffectType regenType = mock(PotionEffectType.class);
-            try (MockedStatic<PotionEffectType> potionTypes = mockStatic(PotionEffectType.class)) {
-                potionTypes.when(() -> PotionEffectType.getByName("SPEED")).thenReturn(speedType);
-                potionTypes.when(() -> PotionEffectType.getByName("REGENERATION")).thenReturn(regenType);
-
-                service.loadInventory(player, "world");
-            }
+            service.loadInventory(player, "world");
 
             verify(player, times(2)).addPotionEffect(any(PotionEffect.class));
         }
@@ -1304,19 +1340,15 @@ class InventoryIsolationServiceTest {
 
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
 
-            PotionEffectType speedType = mock(PotionEffectType.class);
-            when(speedType.getName()).thenReturn("SPEED");
             PotionEffect speedEffect = mock(PotionEffect.class);
-            when(speedEffect.getType()).thenReturn(speedType);
+            when(speedEffect.getType()).thenReturn(PotionEffectType.SPEED);
             when(speedEffect.getDuration()).thenReturn(600);
             when(speedEffect.getAmplifier()).thenReturn(1);
             when(speedEffect.isAmbient()).thenReturn(false);
             when(speedEffect.hasParticles()).thenReturn(true);
 
-            PotionEffectType regenType = mock(PotionEffectType.class);
-            when(regenType.getName()).thenReturn("REGENERATION");
             PotionEffect regenEffect = mock(PotionEffect.class);
-            when(regenEffect.getType()).thenReturn(regenType);
+            when(regenEffect.getType()).thenReturn(PotionEffectType.REGENERATION);
             when(regenEffect.getDuration()).thenReturn(200);
             when(regenEffect.getAmplifier()).thenReturn(0);
             when(regenEffect.isAmbient()).thenReturn(true);
@@ -1331,8 +1363,8 @@ class InventoryIsolationServiceTest {
             service.saveInventory(player, "world");
 
             inventory = writtenSnapshot();
-            assertThat(inventory.getEffectsData()).contains("SPEED");
-            assertThat(inventory.getEffectsData()).contains("REGENERATION");
+            assertThat(inventory.getEffectsData()).contains("minecraft:speed");
+            assertThat(inventory.getEffectsData()).contains("minecraft:regeneration");
             assertThat(inventory.getEffectsData()).contains(";"); // separator
         }
 
