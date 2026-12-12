@@ -6,7 +6,10 @@ import com.ultikits.ultitools.abstracts.data.BaseDataEntity;
 import com.ultikits.ultitools.annotations.Column;
 import com.ultikits.ultitools.annotations.Table;
 
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.EqualsAndHashCode;
 
 /**
@@ -18,7 +21,7 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @Table("ulti_world_inventory")
-public class WorldInventory extends BaseDataEntity<String> {
+public class WorldInventory extends BaseDataEntity<String> implements Cloneable {
     
     @Column("player_uuid")
     private String playerUuid;
@@ -61,6 +64,18 @@ public class WorldInventory extends BaseDataEntity<String> {
     
     @Column(value = "last_updated")
     private long lastUpdated;
+
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private transient boolean restoring;
+
+    /** A compensating write restores the previous timestamp along with the contents. */
+    public WorldInventory copyForRestore() {
+        WorldInventory copy = copyWithoutId();
+        copy.setId(getId());
+        copy.restoring = true;
+        return copy;
+    }
     
     /**
      * Create a new empty inventory record.
@@ -86,6 +101,7 @@ public class WorldInventory extends BaseDataEntity<String> {
     
     @Override
     public void onUpdate() {
-        this.lastUpdated = System.currentTimeMillis();
+        if (!restoring) lastUpdated = System.currentTimeMillis();
+        restoring = false;
     }
 }

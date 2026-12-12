@@ -22,14 +22,13 @@ for UAT execution and issue reconciliation — the public description of these f
   This module has no `placeholder` rows (registers no PlaceholderAPI expansion, consumes none) —
   the Kind stays in the vocabulary for cross-repository consistency even though it does not
   appear below. This is the fan-out's clearest case of the executor-versus-mapping distinction:
-  `@CmdExecutor` = 1 (one class, `WorldCommand`) while `@CmdMapping` = 22 (22 sub-command formats
-  on that one class) — the row unit is the mapping, not the executor, so this document carries 22
-  `command`-Kind rows against 1 `@CmdExecutor` site, and the two counts are not meant to match.
+  `@CmdExecutor` = 1 (one class, `WorldCommand`) and `@CmdMapping` = 21.
+  The 22 command rows cover those 21 mappings and the framework's help command.
   The two rows under `## Lifecycle Hooks` are `event` rows with no `@EventHandler` site behind them:
   `/ul reload` and module enable are framework-invoked lifecycle steps, not commands this repository
   maps or config reads, so `event` is the closest-fitting Kind.
 - **Tier**, exactly three: `player`, `admin`, `internal`. Judged from what the feature is for, not
-  from whether it carries a permission string. Most, but not all, of this module's 22
+  from whether it carries a permission string. Most, but not all, of this module's 21
   `@CmdMapping` methods check a method-specific `player.hasPermission(...)` node by hand inside
   the method body (not via the framework's own `@CmdMapping(permission=...)` attribute, which
   none of them use) — a hand-written guard, not a framework-enforced one, so a malformed guard
@@ -43,11 +42,8 @@ for UAT execution and issue reconciliation — the public description of these f
 - **Target**, exactly four: `player`, `console`, `both`, or `n/a` — the first three read straight
   off `@CmdTarget` for a `command` row; it is a property, not a tier. `n/a` is for every other
   Kind. `WorldCommand` carries class-level `@CmdTarget(BOTH)` and a method-level
-  `@CmdTarget(PLAYER)` on 21 of its 22 mappings. A row's Target describes who can reach the
-  behaviour the row documents, so 20 rows record `player`, and two record `both`: `delete <name>`,
-  the one mapping without a narrowing, and `help`, whose `@CmdMapping(format = "help")` site carries
-  `PLAYER` but is never reached — the framework answers the literal `help` argument through
-  `#handleHelp`, gated only by the class-level `BOTH` (`UltiKits/UltiWorlds#19`).
+  `@CmdTarget(PLAYER)` on 20 of its 21 mappings. The `delete <name>` mapping and the
+  framework's `help` command use the class-level `BOTH` target, so their rows record `both`.
 - **Permission:** the literal node string, `none`, or `n/a`, each optionally suffixed with the
   literal text `(requireOp=true)` (preceded by one space) when the row's class-level
   `@CmdExecutor` carries that flag — `WorldCommand`'s class-level `@CmdExecutor` does not set
@@ -97,31 +93,20 @@ rather than an error:
    anchored form is still the one used, so the same command is trustworthy unmodified against
    every repository in the fan-out.
 
-**Positive control:** the line-start form returns `@CmdExecutor` = 1, `@CmdMapping` = 22,
+**Positive control:** the line-start form returns `@CmdExecutor` = 1, `@CmdMapping` = 21,
 `@EventListener` = 1 (class), `@EventHandler` = 10 (handler methods; 9 before `WorldListener#onThunderChange`, `UltiKits/UltiWorlds#24`; the attack-attempt handler of `UltiKits/UltiWorlds#23` is registered by `WorldListener#registerAttackAttemptHandler` under `@PostConstruct` and carries no `@EventHandler`), `@Scheduled` = 1,
 `@ConditionalOnConfig` = 1, `@ConfigEntity` = 1 (class), `@ConfigEntry` = 19, `@Table` = 2
-(`WorldSettings`, `WorldInventory`) — confirmed by reading every file under `src/main/java` directly (15 at this revision), not by
-trusting the count alone. `WorldCommand`'s own 22 `@CmdMapping` sites, all behind the single
-`@CmdExecutor(alias = {"world", "worlds"})` site, are this module's standing positive
-control and the reconciliation table's clearest illustration of the executor-versus-mapping
-distinction described above — every one of the 22 is confirmed present as its own row below,
-none merged or dropped for sharing a class.
+(`WorldSettings`, `WorldInventory`). The count covers all 18 Java files under `src/main/java`.
+Each of `WorldCommand`'s 21 mappings has its own row below.
 
 ## World
 
 `WorldCommand` — the sole `@CmdExecutor(alias = {"world", "worlds"}, permission =
 "ultiworlds.use")` (`w` was removed because it is a vanilla command label, `UltiKits/UltiWorlds#45`) (its `description` attribute is the language-catalogue key `command.description`, whose
 `language: en` text in `lang/en.yml` is "World management", `UltiKits/UltiWorlds#44`), class-level `@CmdTarget(BOTH)` with a method-level `@CmdTarget(PLAYER)` on
-every mapping except
-`delete <name>` — the class admits the console only so that `/world delete` can reach it, and the
-narrowing keeps every other subcommand exactly as player-only as it was when the whole class was
-(`UltiKits/UltiWorlds#19`). All 22 `@CmdMapping` sites are listed below. The literal
-`help` mapping (`format = "help"`, line 544) is never actually reached through `matchMethod`: the
-framework's own `onCommand` short-circuits any literal `"help"` argument to `#handleHelp` before
-method-matching runs at all (the same mechanism the framework's own `FEATURES.md` documents for
-`/upm help`), so the row below cites `#handleHelp` (which itself delegates to `#help`) as its
-Source, not `#help` directly — a live annotation site is not the same fact as a reachable dispatch
-target. This is a mapping-level fact and does not change the 22-mapping count itself.
+every mapping except `delete <name>` (`UltiKits/UltiWorlds#19`). The framework registers
+`/world help` separately and routes it to `#handleHelp`. Help has its own row below and
+uses no `@CmdMapping`.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
@@ -130,7 +115,7 @@ target. This is a mapping-level fact and does not change the 22-mapping count it
 | ultiworlds.world.create-with-type | Same storage checks and replies as `/world create <name>`, with an explicit environment (`NORMAL`/`NETHER`/`THE_END`) and NORMAL terrain type for new worlds. | command | `/world create <name> <type>` | ultiworlds.admin.create | player | admin | brief | WorldCommand#createWorldWithType |
 | ultiworlds.world.delete | After confirmation, ask Paper to save and unload the world, then remove its `load_worlds_on_start` entry (all case variants) and settings under the server's canonical name. Retain the location record and save files. The success reply and server log name Paper's actual save path and the `/world load <name>` command; permanent deletion is manual with the server stopped. Unloaded worlds require a verified location record and are reopened before removal; this never imports a legacy save. Paper's built-in worlds, the configured default and `protected_worlds` are refused. Players confirm through the GUI; only the local console identity can confirm by repeating the same command, with the same typed world spelling, within 30 seconds. RCON and command blocks are refused. Earlier confirmations are invalidated when the module attempts another removal under the same name. | command | `/world delete <name>` | ultiworlds.admin.delete | both | admin | detailed | WorldCommand#deleteWorld, WorldDeleteConfirmPage#confirm, ConsoleDeleteConfirmations#confirm, WorldService#deleteWorld |
 | ultiworlds.world.difficulty | Set a world's difficulty (`PEACEFUL`/`EASY`/`NORMAL`/`HARD`), persisted to `WorldSettings` and applied to the live `World` immediately | command | `/world difficulty <world> <level>` | ultiworlds.admin.settings | player | admin | brief | WorldCommand#setDifficulty |
-| ultiworlds.world.help | Print `/world` usage — a base block (`help.*` keys) plus, only for a sender holding `ultiworlds.admin`, an admin block; the admin block's `unprotect`/`unblock`/`difficulty`/`postcmd` lines are read from a SEPARATE `command.help.*` namespace than the rest of the block, a fact this module's own `lang/en.yml` comment above the `help:` section documents, not a silent inconsistency. The admin block's `help.delete` line says the command asks for confirmation first. From the server console, `/world help` prints only `help.header` and `help.delete_console` (the one subcommand the console can run, and its 30-second repeat); from any other non-player sender it prints `world.delete.sender_not_allowed` — the framework answers the literal `help` argument before matching a mapping, gated by the class-level target, which admits non-players since `UltiKits/UltiWorlds#19` | command | bare `/world help`, or literal `/world help` argument (the `@CmdMapping(format = "help")` site itself is unreachable through `matchMethod`, per this section's own note above) | ultiworlds.use | both | player | none | WorldCommand#handleHelp |
+| ultiworlds.world.help | Show players the basic usage, plus admin commands if they hold `ultiworlds.admin`. The admin entries for `unprotect`, `unblock`, `difficulty` and `postcmd` use `worlds.command.help.*` keys. The player entry for `delete` says it asks for confirmation. The server console sees the help header and the delete command with its 30-second confirmation window. Other senders receive the unsupported-sender message. | command | `/world help` | ultiworlds.use | both | player | none | WorldCommand#handleHelp |
 | ultiworlds.world.info | Show a world's name, display name, environment, seed, online-player count and difficulty, then all twelve `WorldSettings` flags by name: PVP, monsters, animals, weather, the four protections (block breaking, block placing, interaction, explosions), hidden, locked, blocked and auto-unload. `/world info` shows the current world; `/world info <world>` is its own row below. Before `UltiKits/UltiWorlds#17` it showed four flags, one of them an aggregate of the four protections | command | `/world info` | ultiworlds.use | player | player | brief | WorldCommand#worldInfo, WorldCommand#showInfo |
 | ultiworlds.world.info.named | The same lines as `ultiworlds.world.info` for a named loaded world; a name that is not a loaded world gets `world.not_found` (`UltiKits/UltiWorlds#17`) | command | `/world info <world>` | ultiworlds.use | player | player | brief | WorldCommand#worldInfo, WorldCommand#showInfo |
 | ultiworlds.world.list | List every currently loaded world that is not marked `hidden` as text, with display name and online-player count per line, under a header giving the number listed; a hidden world is left out of both, exactly as `ultiworlds.gui.world-list-page` leaves it out, and there is no operator bypass (`UltiKits/UltiWorlds#48`) | command | `/world list` | ultiworlds.use | player | player | brief | WorldCommand#listWorlds |
@@ -154,6 +139,10 @@ target. This is a mapping-level fact and does not change the 22-mapping count it
 `@EventHandler` methods, each guarding one distinct mechanic — no bundling needed, unlike the
 per-action guard clusters in other modules' listeners.
 
+For `ultiworlds.world.change-effects`, a failed destination settings read leaves PvP unchanged.
+The listener still calls the registered inventory service with both worlds so it can track
+which group owns the player's items (#98).
+
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultiworlds.protection.block-break | Cancel block-breaking in a world with `protect_break` enabled, unless the breaker holds `ultiworlds.bypass.protection` | event | break a block in a protected world | n/a | n/a | player | brief | WorldListener#onBlockBreak |
@@ -164,7 +153,7 @@ per-action guard clusters in other modules' listeners.
 | ultiworlds.rules.mob-spawn | Cancel monster or animal spawning per-world, gated independently by `monstersEnabled`/`animalsEnabled` — a fixed, hardcoded entity-type switch list (17 monster types, 15 animal types), not derived from any Bukkit category enum | event | a mob attempts to spawn in a world with the matching flag disabled | n/a | n/a | internal | brief | WorldListener#onCreatureSpawn |
 | ultiworlds.rules.weather | Cancel a transition INTO rain, and a transition INTO thunder (a separate state), in a world with `weatherEnabled: false`; does not affect an already-active weather state or a transition back to clear (`UltiKits/UltiWorlds#24`: thunder was not blocked) | event | weather attempts to change in a world with weather disabled | n/a | n/a | internal | brief | WorldListener#onWeatherChange, WorldListener#onThunderChange |
 | ultiworlds.world.access-guard | Cancel a cross-world teleport into a blocked or locked world (respecting `ultiworlds.bypass.blocked`/`ultiworlds.bypass.locked`), or into a permission-gated world without the matching `ultiworlds.world.<name>`/`ultiworlds.world.*` node when `tp_to_world.permission_per_world` is enabled; sends the specific reason (blocked/locked/no-permission) | event | attempt any cross-world teleport (not only `/world tp`) into a restricted world | n/a | n/a | player | detailed | WorldListener#onPlayerTeleport |
-| ultiworlds.world.change-effects | On crossing into a different world, apply that world's `pvpEnabled` flag to the live `World#setPVP`, and (if `InventoryIsolationService` is registered) trigger an inventory save/load swap when the two worlds are in different inventory-isolation groups. The save writes the player's stored row through `DataOperator#updateCounted`; a count of 0 (the row was deleted after it was read, by another writer or another server on a shared database) is logged as `log.inventory.save_failed` naming the player, exactly as a thrown write is, on every storage type (`UltiKits/UltiWorlds#49`) | event | change world (teleport, portal, etc.) | n/a | n/a | internal | brief | WorldListener#onPlayerChangeWorld, InventoryIsolationService#saveInventory |
+| ultiworlds.world.change-effects | On crossing into a different world, apply that world's `pvpEnabled` flag to the live `World#setPVP`, and (if `InventoryIsolationService` is registered) trigger an inventory save/load swap when the two worlds are in different inventory-isolation groups. The service snapshots the live state and validates every enabled destination field before committing exactly one source row (including the JSON journal) and applying the destination. A missing off-hand field preserves the slot in the full inventory. A missing group starts empty without a placeholder write. Invalid stored data blocks the swap before either row changes. If the prepared destination disappears during the source write, the transaction rolls back. If both applying and undoing the swap fail, the committed source stays protected through quit and is restored on return to its group. On other failures the player keeps the live items, receives one warning and the log identifies the player, groups and reason. Bukkit saves the original group with the live inventory on quit. Until a successful crossing, saves cannot overwrite the visited group. Returning to the original group keeps the live items without a reload. | event | change world (teleport, portal, etc.) | n/a | n/a | internal | brief | WorldListener#onPlayerChangeWorld, InventoryIsolationService#transition |
 
 ## GUI
 
@@ -180,6 +169,9 @@ Two remain below, and both are reachable: `WorldListPage` from bare `/world`, an
 | ultiworlds.gui.world-list-page | Paginated (45 items/page) world list: one icon per VISIBLE (non-hidden) world, lore showing description (one lore line per line of a multi-line description, `UltiKits/UltiWorlds#26`)/environment/player-count/time/weather/PVP/monster state, plus protected/locked/blocked indicators; clicking closes the GUI and, one tick later, outside the click event (so a post-teleport command that opens another module's window can open it, and a player who left in that tick is not teleported; `UltiKits/UltiWorlds#50`), teleports the viewer to that world via the same path as `/world tp` | gui | `ultiworlds.world.open-list` | n/a | n/a | player | detailed | WorldListPage#createWorldIcon |
 
 ## Scheduled Tasks
+
+The first check that finds an eligible world empty starts its timer. With checks every
+60 seconds and a 120-second limit, the check exactly 120 seconds later unloads it (#100).
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|

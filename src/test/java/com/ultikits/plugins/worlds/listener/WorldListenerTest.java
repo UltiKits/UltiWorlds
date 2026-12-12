@@ -1065,6 +1065,23 @@ class WorldListenerTest {
         }
 
         @Test
+        void settingsFailureStillNotifiesInventoryService() {
+            Player player = mock(Player.class);
+            World from = mock(World.class);
+            World to = mock(World.class);
+            when(player.getWorld()).thenReturn(to);
+            when(to.getName()).thenReturn("uncached");
+            var failure = new IllegalStateException("Settings unavailable");
+            when(mockWorldService.getOrCreateSettings("uncached")).thenThrow(failure);
+            var event = new PlayerChangedWorldEvent(player, from);
+
+            assertThatThrownBy(() -> listener.onPlayerChangeWorld(event)).isSameAs(failure);
+
+            verify(mockInventoryService).onWorldChange(player, from, to);
+            verify(to, never()).setPVP(anyBoolean());
+        }
+
+        @Test
         @DisplayName("onPlayerChangeWorld should handle null inventory service")
         void onPlayerChangeWorldNullInventory() throws Exception {
             UltiWorldsTestHelper.setField(listener, "inventoryService", null);
