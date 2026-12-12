@@ -25,9 +25,11 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
@@ -309,10 +311,20 @@ public class WorldListener implements Listener {
     }
     
     @EventHandler
+    public void onWorldLoad(WorldLoadEvent event) {
+        worldService.resetEmptyWorldTimer(event.getWorld().getName());
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        worldService.resetEmptyWorldTimer(event.getPlayer().getWorld().getName());
+    }
+
+    @EventHandler
     public void onPlayerChangeWorld(PlayerChangedWorldEvent event) {
-        // Apply world PVP settings
         Player player = event.getPlayer();
         World world = player.getWorld();
+        worldService.resetEmptyWorldTimer(world.getName());
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
         
         world.setPVP(settings.isPvpEnabled());

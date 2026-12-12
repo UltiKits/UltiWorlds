@@ -7,17 +7,25 @@ import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 
+import com.ultikits.plugins.worlds.listener.WorldListener;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.WorldType;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.world.WorldLoadEvent;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -1349,6 +1357,60 @@ class WorldServiceTest {
     @Nested
     @DisplayName("Auto-Unload Empty Worlds")
     class AutoUnloadEmptyWorlds {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"change", "join", "load"})
+        void visitBetweenChecksRestartsTimer(String event) throws Exception {
+            AtomicLong seconds = new AtomicLong();
+            UltiWorldsTestHelper.setField(worldService, "clock", (LongSupplier) () -> seconds.get() * 1000L);
+            WorldListener listener = new WorldListener();
+            UltiWorldsTestHelper.setField(listener, "worldService", worldService);
+            when(mockConfig.isAutoUnloadEmptyWorlds()).thenReturn(true);
+            when(mockConfig.getEmptyWorldUnloadAfter()).thenReturn(90);
+            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("custom");
+            settings.setAutoUnload(true);
+            mockQueryReturning(settings);
+
+            World world = mock(World.class);
+            when(world.getName()).thenReturn("custom");
+            List<Player> players = new ArrayList<>();
+            when(world.getPlayers()).thenReturn(players);
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+                bukkit.when(Bukkit::getWorlds).thenReturn(List.of(world));
+                bukkit.when(() -> Bukkit.getWorld("custom")).thenReturn(world);
+                worldService.checkAutoUnloadEmptyWorlds();
+                seconds.set(60);
+                worldService.checkAutoUnloadEmptyWorlds();
+
+                seconds.set(70);
+                if ("load".equals(event)) {
+                    listener.onWorldLoad(new WorldLoadEvent(world));
+                } else {
+                    Player visitor = mock(Player.class);
+                    when(visitor.getWorld()).thenReturn(world);
+                    players.add(visitor);
+                    if ("join".equals(event)) {
+                        PlayerJoinEvent join = mock(PlayerJoinEvent.class);
+                        when(join.getPlayer()).thenReturn(visitor);
+                        listener.onPlayerJoin(join);
+                    } else {
+                        listener.onPlayerChangeWorld(new PlayerChangedWorldEvent(visitor, mock(World.class)));
+                    }
+                    seconds.set(115);
+                    players.clear();
+                }
+
+                seconds.set(120);
+                worldService.checkAutoUnloadEmptyWorlds();
+                bukkit.verify(() -> Bukkit.unloadWorld(world, true), never());
+                seconds.set(180);
+                worldService.checkAutoUnloadEmptyWorlds();
+                bukkit.verify(() -> Bukkit.unloadWorld(world, true), never());
+                seconds.set(240);
+                worldService.checkAutoUnloadEmptyWorlds();
+                bukkit.verify(() -> Bukkit.unloadWorld(world, true));
+            }
+        }
 
         @Test
         @DisplayName("checkAutoUnloadEmptyWorlds should return early when disabled")

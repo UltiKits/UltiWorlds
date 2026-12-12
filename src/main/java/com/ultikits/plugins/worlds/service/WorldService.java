@@ -69,7 +69,7 @@ public class WorldService {
     private final Map<UUID, Long> tpCooldowns = new ConcurrentHashMap<>();
 
     /**
-     * The time source of the teleport cooldown, in milliseconds. A field so a test can hold time
+     * Time source for teleport cooldowns and empty worlds, in milliseconds. A field so a test can hold time
      * still: a cooldown boundary read off the real clock depends on whether it ticks between two
      * calls (UltiKits/UltiWorlds#30).
      */
@@ -177,7 +177,7 @@ public class WorldService {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         int unloadAfter = config.getEmptyWorldUnloadAfter(); // in seconds
 
         for (World world : Bukkit.getWorlds()) {
@@ -186,7 +186,7 @@ public class WorldService {
 
             // Skip if world should not auto-unload
             if (!settings.isAutoUnload() || isInProtectedWorlds(worldName)) {
-                emptyWorldTimers.remove(worldName);
+                resetEmptyWorldTimer(worldName);
                 continue;
             }
 
@@ -201,15 +201,20 @@ public class WorldService {
                         WorldText.plain(messages, messages.key("worlds.log.auto_unload"), Arg.string("world", worldName))
                     );
                     unloadWorld(worldName, true);
-                    emptyWorldTimers.remove(worldName);
+                    resetEmptyWorldTimer(worldName);
                 }
             } else {
                 // World has players, reset timer
-                emptyWorldTimers.remove(worldName);
+                resetEmptyWorldTimer(worldName);
             }
         }
     }
     
+    /** Start a fresh empty period at the next check after a visit or world load. */
+    public void resetEmptyWorldTimer(String worldName) {
+        emptyWorldTimers.remove(worldName);
+    }
+
     /**
      * Get or create world settings.
      */
