@@ -346,6 +346,42 @@ class InventoryIsolationServiceTest {
         assertThat(other.getById(target.getId())).isNull();
     }
 
+    @Test
+    void failedLiveRestoreProtectsOnlySavedCopyUntilReturn(@TempDir Path dir) throws Exception {
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        UltiWorldsTestHelper.setField(service, "dataOperator", table);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        var chest = player.getEnderChest();
+        var inventory = player.getInventory();
+        doThrow(new IllegalStateException("clear failed")).when(chest).clear();
+        doThrow(new IllegalStateException("restore failed")).doNothing().when(inventory).setContents(any());
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        when(player.getLevel()).thenReturn(42);
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        verify(inventory).clear();
+        verify(inventory).setContents(any());
+        assertThat(table.getAll()).hasSize(1);
+        WorldInventory saved = table.getAll().getFirst();
+        assertThat(saved.getWorldGroup()).isEqualTo("origin");
+        assertThat(saved.getExperienceLevel()).isEqualTo(42);
+        var messages = UltiWorldsTestHelper.messages();
+        verify(player).sendMessage(messages.render(messages.key("worlds.inventory.recovery_required"), player));
+
+        Player rejoined = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
+        player.getPersistentDataContainer().copyTo(rejoined.getPersistentDataContainer(), true);
+        service.saveInventory(rejoined, "target");
+        assertThat(service.transition(rejoined, world("target"), world("third")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(table.getAll()).containsExactly(saved);
+        assertThat(service.transition(rejoined, world("third"), world("origin")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+        verify(rejoined.getInventory()).setContents(any());
+        verify(rejoined).setLevel(42);
+        assertThat(table.getAll()).containsExactly(saved);
+    }
+
     @Nested
     @DisplayName("World Group Management")
     class WorldGroupManagement {

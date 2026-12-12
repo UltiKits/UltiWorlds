@@ -111,6 +111,8 @@ public class InventoryIsolationService {
     // Saved alongside the live inventory by Bukkit, including on quit.
     private static final NamespacedKey OWNER = new NamespacedKey("ultiworlds", "inventory_owner");
 
+    private static final NamespacedKey RECOVERY = new NamespacedKey("ultiworlds", "inventory_recovery");
+
     public enum TransitionResult { UNCHANGED, SUCCESS, FAILED }
 
     public void saveInventory(Player player, String worldName) {
@@ -271,6 +273,13 @@ public class InventoryIsolationService {
         return value >= min && value <= max;
     }
 
+    private static final class RestoreFailure extends IllegalStateException {
+        RestoreFailure(RuntimeException applyFailure, RuntimeException restoreFailure) {
+            super("Could not restore live inventory after " + applyFailure, restoreFailure);
+            addSuppressed(applyFailure);
+        }
+    }
+
     private void applyOrRestore(Player player, Snapshot destination, Snapshot live) {
         try {
             apply(player, destination);
@@ -278,7 +287,7 @@ public class InventoryIsolationService {
             try {
                 apply(player, live);
             } catch (RuntimeException restoreFailure) {
-                failure.addSuppressed(restoreFailure);
+                throw new RestoreFailure(failure, restoreFailure);
             }
             throw failure;
         }
@@ -391,19 +400,32 @@ public class InventoryIsolationService {
 
         var data = player.getPersistentDataContainer();
         String source = data.getOrDefault(OWNER, PersistentDataType.STRING, previous);
-        if (source.equals(target)) {
-            // Reversing a failed crossing reunites the live items with their owner.
-            data.remove(OWNER);
-            return TransitionResult.SUCCESS;
-        }
-
         try {
+            if (data.has(RECOVERY)) {
+                // Only the committed copy is trustworthy. Never save a partially restored player.
+                if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
+                Snapshot current = snapshot(player, source, null);
+                Snapshot saved = prepare(player.getUniqueId(), source, current);
+                if (saved.row().getId() == null) throw new IllegalStateException("Recovery row is missing");
+                applyOrRestore(player, saved, current);
+                data.remove(RECOVERY);
+                data.remove(OWNER);
+                return TransitionResult.SUCCESS;
+            }
+            if (source.equals(target)) {
+                // Reversing a failed crossing reunites the live items with their owner.
+                data.remove(OWNER);
+                return TransitionResult.SUCCESS;
+            }
             WorldInventory stored = find(player.getUniqueId(), source);
             Snapshot live = snapshot(player, source, stored);
             Snapshot destination = prepare(player.getUniqueId(), target, live);
             write(live.row(), stored == null, destination.row().getId());
             try {
                 applyOrRestore(player, destination, live);
+            } catch (RestoreFailure failure) {
+                data.set(RECOVERY, PersistentDataType.BOOLEAN, true);
+                throw failure;
             } catch (RuntimeException failure) {
                 rollback(live.row(), stored, failure);
                 throw failure;
@@ -415,7 +437,11 @@ public class InventoryIsolationService {
             plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
                     Arg.string("player", player.getName()), Arg.string("source", source),
                     Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
-            messages.send(player, messages.key("worlds.inventory.transition_failed"));
+            if (data.has(RECOVERY)) {
+                messages.send(player, messages.key("worlds.inventory.recovery_required"));
+            } else {
+                messages.send(player, messages.key("worlds.inventory.transition_failed"));
+            }
             return TransitionResult.FAILED;
         }
     }

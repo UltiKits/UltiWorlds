@@ -231,3 +231,4 @@ worlds.config.world_isolation.separate_effects: "Separate potion effects per wor
 worlds.config.world_isolation.shared_worlds: "Worlds that share inventory (comma separated groups)"
 worlds.log.inventory.transition_failed: "Inventory transfer failed for <player> from <source> to <target> (<reason>)"
 worlds.inventory.transition_failed: "Your inventory could not be switched. You kept your items. Return to your original world or contact an administrator."
+worlds.inventory.recovery_required: "Inventory recovery required. Your saved copy is protected. Return to your original world to restore it or contact an administrator."
