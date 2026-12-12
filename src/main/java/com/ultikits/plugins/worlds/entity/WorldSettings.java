@@ -126,7 +126,7 @@ public class WorldSettings extends BaseDataEntity<String> {
             .worldName(worldName)
             .displayName(worldName)
             .description("")
-            .icon("GRASS_BLOCK")
+            .icon(null)
             .pvpEnabled(true)
             .monstersEnabled(true)
             .animalsEnabled(true)

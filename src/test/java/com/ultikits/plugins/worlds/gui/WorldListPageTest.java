@@ -81,6 +81,20 @@ class WorldListPageTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"NORMAL,GRASS_BLOCK", "NETHER,NETHERRACK", "THE_END,END_STONE"})
+    void usesEnvironmentIconForNewWorld(World.Environment environment, Material icon, ServerMock server) {
+        WorldMock world = addWorld(server, environment);
+        assertThat(display(render(), world).getType()).isEqualTo(icon);
+    }
+
+    @Test
+    void honorsStoredGrassBlock(ServerMock server) {
+        WorldMock world = addWorld(server, World.Environment.NETHER);
+        worlds.changeSettings(world.getName(), settings -> settings.setIcon("GRASS_BLOCK"));
+        assertThat(display(render(), world).getType()).isEqualTo(Material.GRASS_BLOCK);
+    }
+
+    @ParameterizedTest
     @CsvSource({"NORMAL,GRASS_BLOCK,normal", "NETHER,NETHERRACK,nether", "THE_END,END_STONE,the_end"})
     void showsEnvironmentAndUsesTheDefaultIconForInvalidConfiguredMaterial(World.Environment environment,
                                                                            Material icon, String key, ServerMock server) {
