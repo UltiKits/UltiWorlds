@@ -120,9 +120,10 @@ public class InventoryIsolationService {
 
     public void saveInventory(Player player, String worldName) {
         String group = getWorldGroup(worldName);
-        var data = player.getPersistentDataContainer();
-        if (data.has(OWNER) || !group.equals(data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, group))) return;
+        if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
+            String live = player.getPersistentDataContainer().get(LIVE_GROUP, PersistentDataType.STRING);
+            if (live != null && !group.equals(live)) return;
             WorldInventory stored = find(player.getUniqueId(), group);
             write(snapshot(player, group, stored).row(), stored == null, null);
         } catch (Exception e) {
@@ -401,12 +402,19 @@ public class InventoryIsolationService {
     public void onJoin(Player player) {
         var data = player.getPersistentDataContainer();
         if (data.has(OWNER)) return;
-        String target = getWorldGroup(player.getWorld().getName());
+        World current = player.getWorld();
+        // Resolve any pending crossing first. Only an unchanged crossing needs a group comparison.
+        if (transition(player, current, current) != TransitionResult.UNCHANGED) return;
+        String target = getWorldGroup(current.getName());
         String source = data.get(LIVE_GROUP, PersistentDataType.STRING);
         if (source == null) {
             data.set(LIVE_GROUP, PersistentDataType.STRING, target);
         } else if (!source.equals(target)) {
-            transfer(player, source, target);
+            try {
+                transfer(player, source, target);
+            } catch (Exception failure) {
+                failedTransition(player, source, target, failure);
+            }
         }
     }
 
@@ -417,13 +425,9 @@ public class InventoryIsolationService {
         if (previous.equals(target)) return TransitionResult.UNCHANGED;
 
         var data = player.getPersistentDataContainer();
-        String live = data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, previous);
-        return transfer(player, data.getOrDefault(OWNER, PersistentDataType.STRING, live), target);
-    }
-
-    private TransitionResult transfer(Player player, String source, String target) {
-        var data = player.getPersistentDataContainer();
+        String source = data.getOrDefault(OWNER, PersistentDataType.STRING, previous);
         try {
+            if (!data.has(OWNER)) source = data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, source);
             if (data.has(RECOVERY)) {
                 // Only the committed copy is trustworthy. Never save a partially restored player.
                 if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
@@ -438,32 +442,41 @@ public class InventoryIsolationService {
                 // Reversing a failed crossing reunites the live items with their owner.
                 return complete(player, target);
             }
-            WorldInventory stored = find(player.getUniqueId(), source);
-            Snapshot live = snapshot(player, source, stored);
-            Snapshot destination = prepare(player.getUniqueId(), target, live);
-            write(live.row(), stored == null, destination.row().getId());
-            try {
-                applyOrRestore(player, destination, live);
-            } catch (RestoreFailure failure) {
-                data.set(RECOVERY, PersistentDataType.BOOLEAN, true);
-                throw failure;
-            } catch (RuntimeException failure) {
-                rollback(live.row(), stored, failure);
-                throw failure;
-            }
-            return complete(player, target);
+            return transfer(player, source, target);
         } catch (Exception failure) {
-            data.set(OWNER, PersistentDataType.STRING, source);
-            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
-                    Arg.string("player", player.getName()), Arg.string("source", source),
-                    Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
-            if (data.has(RECOVERY)) {
-                messages.send(player, messages.key("worlds.inventory.recovery_required"));
-            } else {
-                messages.send(player, messages.key("worlds.inventory.transition_failed"));
-            }
-            return TransitionResult.FAILED;
+            return failedTransition(player, source, target, failure);
         }
+    }
+
+    private TransitionResult transfer(Player player, String source, String target) {
+        WorldInventory stored = find(player.getUniqueId(), source);
+        Snapshot live = snapshot(player, source, stored);
+        Snapshot destination = prepare(player.getUniqueId(), target, live);
+        write(live.row(), stored == null, destination.row().getId());
+        try {
+            applyOrRestore(player, destination, live);
+        } catch (RestoreFailure failure) {
+            player.getPersistentDataContainer().set(RECOVERY, PersistentDataType.BOOLEAN, true);
+            throw failure;
+        } catch (RuntimeException failure) {
+            rollback(live.row(), stored, failure);
+            throw failure;
+        }
+        return complete(player, target);
+    }
+
+    private TransitionResult failedTransition(Player player, String source, String target, Exception failure) {
+        var data = player.getPersistentDataContainer();
+        data.set(OWNER, PersistentDataType.STRING, source);
+        plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
+                Arg.string("player", player.getName()), Arg.string("source", source),
+                Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
+        if (data.has(RECOVERY)) {
+            messages.send(player, messages.key("worlds.inventory.recovery_required"));
+        } else {
+            messages.send(player, messages.key("worlds.inventory.transition_failed"));
+        }
+        return TransitionResult.FAILED;
     }
 
     private TransitionResult complete(Player player, String target) {

@@ -1540,4 +1540,19 @@ class InventoryIsolationServiceTest {
         verify(mockDataOperator, times(1)).query();
         verify(mockDataOperator, never()).updateCounted(any());
     }
+
+    @Test
+    void blockedJoinLeavesLiveGroupUntouched() throws Exception {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        join(player, "origin");
+        service = spy(service);
+        doReturn(InventoryIsolationService.TransitionResult.FAILED)
+                .when(service).transition(eq(player), any(), any());
+
+        join(player, "moved");
+
+        verifyNoInteractions(mockDataOperator);
+        service.saveInventory(player, "moved");
+        verifyNoInteractions(mockDataOperator);
+    }
 }
