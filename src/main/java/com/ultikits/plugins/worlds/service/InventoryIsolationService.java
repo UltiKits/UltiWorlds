@@ -165,7 +165,10 @@ public class InventoryIsolationService {
         // Operators may return a cached entity. Keep disabled fields without editing that entity.
         WorldInventory inv = stored == null ? WorldInventory.create(player.getUniqueId(), group)
                 : stored.copyWithoutId();
-        if (stored != null) inv.setId(stored.getId());
+        if (stored != null) {
+            inv.setId(stored.getId());
+            inv.setWorldGroup(group);
+        }
         ItemStack[] contents = null;
         ItemStack[] armor = null;
         ItemStack hand = null;
@@ -272,8 +275,14 @@ public class InventoryIsolationService {
         }
         ItemStack[] chest = config.isSeparateEnderChest()
                 ? decode(row.getEnderChestData(), live.chest().length, "ender chest") : null;
-        return new Snapshot(row, contents, armor, hand, chest,
-                config.isSeparateEffects() ? decodeEffects(row.getEffectsData()) : List.of());
+        Collection<PotionEffect> effects = config.isSeparateEffects() ? decodeEffects(row.getEffectsData()) : List.of();
+        // Only migrate after every enabled field has passed validation and decoding.
+        if (!group.equals(row.getWorldGroup())) {
+            row = row.copyForRestore();
+            row.setWorldGroup(group);
+            write(row, false, null);
+        }
+        return new Snapshot(row, contents, armor, hand, chest, effects);
     }
 
     private static ItemStack[] decode(String data, int size, String field) {
@@ -375,12 +384,7 @@ public class InventoryIsolationService {
 
         WorldInventory old = lookup(playerUuid, legacy);
         // A case-insensitive SQL collation can also match another legacy spelling.
-        if (old == null || !legacy.equals(old.getWorldGroup())) return null;
-        // Re-key the same row, preserving disabled fields and the original timestamp.
-        WorldInventory moved = old.copyForRestore();
-        moved.setWorldGroup(worldGroup);
-        write(moved, false, null);
-        return moved;
+        return old != null && legacy.equals(old.getWorldGroup()) ? old : null;
     }
 
     private WorldInventory lookup(UUID playerUuid, String worldGroup) {

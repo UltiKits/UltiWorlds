@@ -290,6 +290,33 @@ class InventoryIsolationServiceTest {
     }
 
     @Test
+    void groupNamedInvalidDestinationLeavesBothLegacyRowsUnchanged(@TempDir Path dir) throws Exception {
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b", "c,d"));
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        service.init();
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "group_0");
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "group_1");
+        target.setExperienceLevel(-1);
+        table.insert(source);
+        table.insert(target);
+        var before = table.getAll().stream().map(row -> {
+            WorldInventory copy = row.copyWithoutId();
+            copy.setId(row.getId());
+            return copy;
+        }).toList();
+
+        assertThat(service.transition(player, world("a"), world("c")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(table.getAll()).containsExactlyInAnyOrderElementsOf(before);
+        verify(player, never()).setLevel(anyInt());
+    }
+
+    @Test
     void groupNamedLogoutKeepsLegacyLiveItemsWithGroup(@TempDir Path dir) throws Exception {
         var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
         when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
