@@ -50,11 +50,9 @@ for UAT execution and issue reconciliation — the public description of these f
   `requireOp = true`, so no row below carries the suffix. Every admin-only row's Permission cell
   names the specific `ultiworlds.admin.*` (or `ultiworlds.use`) node the method checks by hand —
   see the Tier note above for why this is a hand-written check, not a framework attribute.
-- **Source:** `ClassName#member` — the class and member that actually reads or applies the
-  feature — for every Kind, `config` included: all 19 `config` rows below cite the reading
-  member. This module's one configuration file (`worlds.yml`) is a real
-  `@ConfigEntity`/`@ConfigEntry`-bound class, so a config row's Source cites whichever class and
-  method actually calls the generated getter — not the config class's own field declaration.
+- **Source:** cite `ClassName#member` for the code that reads or applies the feature.
+  Use the class name for a class-level annotation or a feature that concerns the whole class.
+  For a configuration key read through a generated getter, cite the member that calls it.
 - **Row order:** by section, then by ID ascending within the section.
 - **No manual prose:** no troubleshooting column, no explanatory paragraphs, no draft page text.
   A hazard noticed while reading becomes a negative checklist row, not a note here. Where a
