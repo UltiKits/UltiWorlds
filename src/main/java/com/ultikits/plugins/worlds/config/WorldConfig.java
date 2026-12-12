@@ -35,7 +35,8 @@ public class WorldConfig extends AbstractConfigEntity {
     public static final int MAX_TP_COOLDOWN_SECONDS = 300;
 
     @NotEmpty
-    @ConfigEntry(path = "default_world", comment = "{worlds.config.default_world}")
+    @ConfigEntry(path = "default_world", comment = "{worlds.config.default_world}",
+            previousComments = {"Default world name", "默认世界名称"})
     private String defaultWorld = "world";
 
     @ConfigEntry(path = "protected_worlds", comment = "{worlds.config.protected_worlds}")

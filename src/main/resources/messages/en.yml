@@ -213,7 +213,7 @@ worlds.removed_key_reason_gui_title: "Nothing ever read it: to customize the wor
 worlds.removed_key_reason_message: "Nothing ever read it: customize world text in this module's messages/en.yml override."
 worlds.removed_key_reason_unload_empty_worlds: "It was a deprecated alias that nothing read: auto_unload.enabled decides whether empty worlds are unloaded, which is where to change it."
 worlds.removed_key_reason_unload_delay: "It was a deprecated alias that nothing read: auto_unload.unload_after decides after how many seconds an empty world is unloaded, which is where to change it."
-worlds.config.default_world: "Default world name"
+worlds.config.default_world: "The default world is always protected from automatic unloading, even when omitted from protected_worlds."
 worlds.config.protected_worlds: "Worlds that cannot be auto-unloaded or deleted"
 worlds.config.load_worlds_on_start: "Worlds to load automatically on server start"
 worlds.config.auto_unload.enabled: "Enable auto-unloading of empty worlds"

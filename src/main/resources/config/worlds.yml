@@ -4,7 +4,7 @@
 # is absent -- it exists here purely as a readable reference for server administrators, not
 # because the framework's @ConfigEntity binding requires a packaged default.
 
-# Default world name
+# The default world is always protected from automatic unloading, even when omitted from protected_worlds.
 default_world: world
 
 # Worlds that cannot be auto-unloaded or deleted
