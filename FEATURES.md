@@ -102,8 +102,8 @@ Each of `WorldCommand`'s 21 mappings has its own row below.
 ## World
 
 `WorldCommand` — the sole `@CmdExecutor(alias = {"world", "worlds"}, permission =
-"ultiworlds.use")` (`w` was removed because it is a vanilla command label, `UltiKits/UltiWorlds#45`) (its `description` attribute is the language-catalogue key `command.description`, whose
-`language: en` text in `lang/en.yml` is "World management", `UltiKits/UltiWorlds#44`), class-level `@CmdTarget(BOTH)` with a method-level `@CmdTarget(PLAYER)` on
+"ultiworlds.use")` (`w` was removed because it is a vanilla command label, `UltiKits/UltiWorlds#45`) (its `description` attribute is the language-catalogue key `worlds.command.description`, whose
+English text in `src/main/resources/messages/en.yml` is "World management", `UltiKits/UltiWorlds#44`), class-level `@CmdTarget(BOTH)` with a method-level `@CmdTarget(PLAYER)` on
 every mapping except `delete <name>` (`UltiKits/UltiWorlds#19`). The framework registers
 `/world help` separately and routes it to `#handleHelp`. Help has its own row below and
 uses no `@CmdMapping`.
