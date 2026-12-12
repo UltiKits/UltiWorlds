@@ -44,9 +44,8 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * {@code UltiKits/UltiWorlds#19}, console half: {@code /world} now admits the server console at
- * class level so that {@code /world delete} can reach it, and every other subcommand is marked
- * player-only again so that the console gains exactly one capability.
+ * {@code UltiKits/UltiWorlds#19}, console half: the console can run {@code /world delete} and
+ * {@code /world help}. All other command mappings are player-only.
  *
  * <p>These tests go through the framework's real {@code BaseCommandExecutor#onCommand} dispatch --
  * method matching, the validator chain, parameter building -- not through a direct method call,
@@ -59,11 +58,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author wisdomme
  * @version 2.0.0
  */
-@DisplayName("/world sender restriction: console reaches delete and nothing else (UltiWorlds#19)")
+@DisplayName("/world sender restriction: console reaches delete and help (UltiWorlds#19)")
 @UltiToolsTest(UltiWorlds.class)
 class WorldCommandConsoleSenderTest {
 
-    /** mapping format -> an argument vector that matches it. {@code delete} is the one console mapping. */
+    /** Argument vectors for the other mappings and the separately registered {@code help} command. */
     private static final Map<String, String[]> OTHER_TWENTY = new TreeMap<>();
 
     static {
@@ -119,7 +118,7 @@ class WorldCommandConsoleSenderTest {
     }
 
     @Test
-    @DisplayName("the table walks every @CmdMapping on WorldCommand except delete, and nothing else")
+    @DisplayName("the table covers every @CmdMapping except delete, with separately registered help excluded from the comparison")
     void everyMappingIsWalked() {
         List<String> formats = Arrays.stream(WorldCommand.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(CmdMapping.class))
@@ -154,7 +153,7 @@ class WorldCommandConsoleSenderTest {
 
     @ParameterizedTest(name = "console: /world {0}")
     @MethodSource("otherTwenty")
-    @DisplayName("the console receives the framework refusal or delete-only help")
+    @DisplayName("the console can request help and is refused by the player-only mappings")
     void consoleIsRefusedByEveryOtherMapping(String format, String[] args, ServerMock server) {
         var console = new RecordingConsole();
         assertThat(server.dispatchCommand(console, command(args))).isTrue();
