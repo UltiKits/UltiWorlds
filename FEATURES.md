@@ -86,12 +86,9 @@ rather than an error:
    directory.
 3. **Javadoc and string literals** — requiring the annotation to start its own line (the
    `^[[:space:]]*@` anchor) is what defeats a javadoc mention or a warning-message string literal
-   that merely contains the annotation's name as text. `WorldCommand`'s own javadoc discusses
-   `WorldCreateConversation#WORLD_NAME_PATTERN` and `WorldService#isFilesystemSafeWorldName`
-   extensively but never writes an annotation name at the start of a line, so this module's naive
-   and line-start counts are identical for every annotation kind measured below — but the
-   anchored form is still the one used, so the same command is trustworthy unmodified against
-   every repository in the fan-out.
+   that merely contains the annotation's name as text. A plain search also counts mentions in
+   comments. For example, it finds three matches for `@Scheduled` and two for
+   `@ConditionalOnConfig`, while the anchored search finds one of each.
 
 **Positive control:** the line-start form returns `@CmdExecutor` = 1, `@CmdMapping` = 21,
 `@EventListener` = 1 (class), `@EventHandler` = 10 (handler methods; 9 before `WorldListener#onThunderChange`, `UltiKits/UltiWorlds#24`; the attack-attempt handler of `UltiKits/UltiWorlds#23` is registered by `WorldListener#registerAttackAttemptHandler` under `@PostConstruct` and carries no `@EventHandler`), `@Scheduled` = 1,
@@ -102,8 +99,8 @@ Each of `WorldCommand`'s 21 mappings has its own row below.
 ## World
 
 `WorldCommand` — the sole `@CmdExecutor(alias = {"world", "worlds"}, permission =
-"ultiworlds.use")` (`w` was removed because it is a vanilla command label, `UltiKits/UltiWorlds#45`) (its `description` attribute is the language-catalogue key `command.description`, whose
-`language: en` text in `lang/en.yml` is "World management", `UltiKits/UltiWorlds#44`), class-level `@CmdTarget(BOTH)` with a method-level `@CmdTarget(PLAYER)` on
+"ultiworlds.use")` (`w` was removed because it is a vanilla command label, `UltiKits/UltiWorlds#45`) (its `description` attribute is the language-catalogue key `worlds.command.description`, whose
+English text in `src/main/resources/messages/en.yml` is "World management", `UltiKits/UltiWorlds#44`), class-level `@CmdTarget(BOTH)` with a method-level `@CmdTarget(PLAYER)` on
 every mapping except `delete <name>` (`UltiKits/UltiWorlds#19`). The framework registers
 `/world help` separately and routes it to `#handleHelp`. Help has its own row below and
 uses no `@CmdMapping`.

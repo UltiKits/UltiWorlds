@@ -52,9 +52,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * method matching, the validator chain, parameter building -- not through a direct method call,
  * because the sender restriction is enforced there and a direct call would bypass it.
  *
- * <p>Every one of the 21 other mappings (20 before {@code info <world>}, UltiKits/UltiWorlds#17) is walked, not sampled: {@link #everyMappingIsWalked()}
- * reads the {@code @CmdMapping} formats off the class and fails if this table and the class ever
- * disagree.
+ * <p>{@link #everyMappingIsWalked()} checks that the table covers all 20 of the class's
+ * {@code @CmdMapping} formats other than {@code delete <name>}. The sender tests exercise
+ * {@code help} separately from the mapping check.
  *
  * @author wisdomme
  * @version 2.0.0
