@@ -117,6 +117,9 @@ public class WorldConfig extends AbstractConfigEntity {
     @ConfigEntry(path = "world_isolation.shared_worlds", comment = "{worlds.config.world_isolation.shared_worlds}")
     private List<String> sharedWorldGroups = Arrays.asList("world,world_nether,world_the_end");
 
+    @ConfigEntry(path = "world_isolation.shared_world_ids_migrated", comment = "{worlds.config.world_isolation.shared_world_ids_migrated}")
+    private boolean sharedWorldIdsMigrated;
+
     public WorldConfig(String configFilePath) {
         super(configFilePath);
     }

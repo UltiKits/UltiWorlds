@@ -43,6 +43,7 @@ class InventoryIsolationServiceTest {
 
         service = new InventoryIsolationService();
         mockConfig = UltiWorldsTestHelper.createDefaultConfig();
+        when(mockConfig.isPresentInFile("world_isolation.shared_worlds")).thenReturn(true);
         mockDataOperator = mock(DataOperator.class);
 
         UltiWorldsTestHelper.setField(service, "config", mockConfig);
@@ -54,6 +55,90 @@ class InventoryIsolationServiceTest {
         // A write that matched its stored row: the counted update reports one row written. An
         // unstubbed int on a Mockito mock is 0, which is the "no such row" answer.
         when(mockDataOperator.updateCounted(any())).thenReturn(1);
+    }
+
+    @Test
+    void stableGroups() {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_1=d,c", "group_0=b,a"));
+        service.init();
+
+        assertThat(service.getWorldGroup("a")).isEqualTo("group_0");
+        assertThat(service.getWorldGroup("D")).isEqualTo("group_1");
+        Query<WorldInventory> query = mockQueryReturning(null);
+        Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        service.loadInventory(player, "a");
+        verify(query).eq("group_0");
+    }
+
+    @Test
+    void ambiguousGroups() {
+        when(mockDataOperator.query()).thenThrow(new AssertionError("Accessed storage for an ambiguous group"));
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b", "group_0=c,d", "e,f"));
+        service.init();
+
+        Player player = mock(Player.class);
+        World hub = mock(World.class);
+        World target = mock(World.class);
+        when(hub.getName()).thenReturn("hub");
+        when(target.getName()).thenReturn("a");
+        service.onWorldChange(player, hub, target);
+        service.loadInventory(player, "d");
+        service.saveInventory(player, "e");
+        verifyNoInteractions(mockDataOperator);
+    }
+
+    @Test
+    void migrateOnce() throws Exception {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b", "c,d"));
+        service.init();
+
+        verify(mockConfig).setSharedWorldGroups(List.of("group_0=a,b", "group_1=c,d"));
+        verify(mockConfig).saveOperatorChange(any(String[].class));
+    }
+
+    @Test
+    void missingIdsAfterMigrationCannotReclaimOldKeys() {
+        when(mockConfig.isSharedWorldIdsMigrated()).thenReturn(true);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("c,d", "a,b"));
+        service.init();
+
+        service.loadInventory(mock(Player.class), "a");
+        verifyNoInteractions(mockDataOperator);
+        verify(UltiWorldsTestHelper.getMockLogger(), times(2)).error(contains("shared_worlds"));
+    }
+
+    @Test
+    void failedMigrationLeavesLegacyRecordsAlone() throws Exception {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        doThrow(new java.io.IOException("read only")).when(mockConfig).saveOperatorChange(any(String[].class));
+        service.init();
+
+        service.saveInventory(mock(Player.class), "a");
+        verifyNoInteractions(mockDataOperator);
+        verify(mockConfig).setSharedWorldGroups(List.of("a,b"));
+    }
+
+    @Test
+    void missingLegacyEntryDoesNotShiftLaterIds() {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(Arrays.asList(null, "a,b"));
+        service.init();
+
+        service.loadInventory(mock(Player.class), "a");
+        verifyNoInteractions(mockDataOperator);
+        verify(mockConfig, never()).setSharedWorldGroups(anyList());
+    }
+
+    @Test
+    void unreadableConfigCannotUseDefaultGroups() {
+        when(mockConfig.isLastLoadUnparseable()).thenReturn(true);
+        service.init();
+
+        service.loadInventory(mock(Player.class), "world");
+        verifyNoInteractions(mockDataOperator);
+        verify(UltiWorldsTestHelper.getMockLogger()).error(contains("shared_worlds"));
     }
 
     @AfterEach

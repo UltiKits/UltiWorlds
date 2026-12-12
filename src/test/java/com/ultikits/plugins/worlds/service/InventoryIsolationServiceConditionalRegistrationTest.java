@@ -37,6 +37,25 @@ class InventoryIsolationServiceConditionalRegistrationTest extends IsolationConf
 @UltiToolsTest(value = UltiWorlds.class, config = @ConfigOverride(module = UltiWorlds.class,
         entity = WorldConfig.class, key = IsolationConfigDriftFixture.KEY, value = "true"))
 class InventoryIsolationServiceEnabledTest extends IsolationConfigDriftFixture {
+    @Autowired
+    private InventoryIsolationService isolation;
+
+    @Test
+    void migratedIdsSurviveReorderingOnDisk() throws IOException {
+        var file = Path.of(module.getResourceFolderPath(), "config/worlds.yml").toFile();
+        var yaml = YamlConfiguration.loadConfiguration(file);
+        String groups = "world_isolation.shared_worlds";
+        assertThat(yaml.getBoolean("world_isolation.shared_world_ids_migrated")).isTrue();
+        assertThat(yaml.getStringList(groups)).containsExactly("group_0=world,world_nether,world_the_end");
+
+        yaml.set(groups, List.of("group_7=c,d", "group_0=world_nether,world"));
+        yaml.save(file);
+        config.reload();
+        isolation.init();
+        assertThat(isolation.getWorldGroup("world")).isEqualTo("group_0");
+        assertThat(isolation.getWorldGroup("d")).isEqualTo("group_7");
+    }
+
     @Test
     void coldStartEnabledTrueRegistersTheService() {
         assertRegistration(true);
@@ -53,9 +72,9 @@ abstract class IsolationConfigDriftFixture {
     private static final String FILE = "config/worlds.yml";
 
     @Autowired
-    private UltiWorlds module;
+    UltiWorlds module;
     @Autowired
-    private WorldConfig config;
+    WorldConfig config;
 
     void assertRegistration(boolean registered) {
         assertThat(config.isInventoryIsolation()).isEqualTo(registered);

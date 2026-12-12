@@ -19,6 +19,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -33,6 +34,11 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnConfig(value = "config/worlds.yml", path = "world_isolation.enabled")
 public class InventoryIsolationService {
     
+    private static final String GROUPS = "world_isolation.shared_worlds";
+    private static final String MIGRATED = "world_isolation.shared_world_ids_migrated";
+    private final Set<String> blockedWorlds = new HashSet<>();
+    private boolean unavailable;
+
     @Autowired
     private Messages messages;
 
@@ -55,18 +61,61 @@ public class InventoryIsolationService {
         parseWorldGroups();
     }
     
-    /**
-     * Parse world groups from config.
-     */
+    // Only an intact legacy list defines positional keys. Never infer missing IDs on later boots.
+    private List<String> migrateGroups(List<String> entries) {
+        if (config.isSharedWorldIdsMigrated()) return entries;
+
+        List<String> identified = entries;
+        if (entries.stream().noneMatch(entry -> entry.contains("="))) {
+            identified = new ArrayList<>();
+            for (String entry : entries) {
+                identified.add("group_" + identified.size() + "=" + entry);
+            }
+            config.setSharedWorldGroups(identified);
+        }
+        config.setSharedWorldIdsMigrated(true);
+        try {
+            config.saveOperatorChange(GROUPS, MIGRATED);
+            return identified;
+        } catch (IOException | RuntimeException failure) {
+            config.setSharedWorldGroups(entries);
+            config.setSharedWorldIdsMigrated(false);
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.group_migration_failed")), failure);
+            return entries;
+        }
+    }
+
     private void parseWorldGroups() {
         worldGroupCache.clear();
-        // folded name -> the entry as the operator typed it, to name both sides of a duplicate
+        blockedWorlds.clear();
+        List<String> entries = config.getSharedWorldGroups();
+        unavailable = config.isLastLoadUnparseable() || config.isLastInitIncomplete()
+                || !config.isPresentInFile(GROUPS) || entries == null
+                || entries.stream().anyMatch(Objects::isNull);
+        if (unavailable) {
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.group_mapping_unavailable")));
+            return;
+        }
+        List<String> groups = migrateGroups(entries);
+        Set<String> ids = new HashSet<>();
+        Set<String> duplicates = new HashSet<>();
+        for (String group : groups) {
+            String id = group.split("=", 2)[0].trim();
+            if (!ids.add(id)) duplicates.add(id);
+        }
+
         Map<String, String> firstEntries = new HashMap<>();
-        int groupIndex = 0;
-        
-        for (String groupStr : config.getSharedWorldGroups()) {
-            String groupName = "group_" + groupIndex++;
-            String[] worlds = groupStr.split(",");
+        for (String group : groups) {
+            String[] parts = group.split("=", 2);
+            String groupName = parts[0].trim();
+            String[] worlds = parts[parts.length - 1].split(",", -1);
+            if (parts.length != 2 || !groupName.matches("group_(0|[1-9][0-9]*)")
+                    || duplicates.contains(groupName) || Arrays.stream(worlds).anyMatch(String::isBlank)) {
+                plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.invalid_shared_group"),
+                        Arg.string("entry", group)));
+                for (String world : worlds) blockedWorlds.add(fold(world.trim()));
+                continue;
+            }
             for (String world : worlds) {
                 String entry = world.trim();
                 String key = fold(entry);
@@ -84,6 +133,10 @@ public class InventoryIsolationService {
         }
     }
     
+    private boolean isBlocked(String worldName) {
+        return unavailable || blockedWorlds.contains(fold(worldName));
+    }
+
     /**
      * Get the world group for a world.
      * Worlds not in any group are their own group, under the name the server gives them, as
@@ -110,6 +163,7 @@ public class InventoryIsolationService {
      * Save player inventory for current world.
      */
     public void saveInventory(Player player, String worldName) {
+        if (isBlocked(worldName)) return;
         String group = getWorldGroup(worldName);
         WorldInventory inv = getOrCreateInventory(player.getUniqueId(), group);
         
@@ -165,6 +219,7 @@ public class InventoryIsolationService {
      * Load player inventory for target world.
      */
     public void loadInventory(Player player, String worldName) {
+        if (isBlocked(worldName)) return;
         String group = getWorldGroup(worldName);
         WorldInventory inv = getOrCreateInventory(player.getUniqueId(), group);
         
@@ -298,6 +353,7 @@ public class InventoryIsolationService {
      * Handle player world change.
      */
     public void onWorldChange(Player player, World from, World to) {
+        if (isBlocked(from.getName()) || isBlocked(to.getName())) return;
         String fromGroup = getWorldGroup(from.getName());
         String toGroup = getWorldGroup(to.getName());
         
