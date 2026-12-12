@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.World;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -819,9 +820,9 @@ class InventoryIsolationServiceTest {
             assertThat(inventory.getSaturation()).isEqualTo(3.5f);
         }
 
-        @Test
-        @DisplayName("saveInventory should save effects when enabled")
-        void saveInventoryEffects() throws Exception {
+        @ParameterizedTest
+        @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+        void roundTripEffectVisibility(boolean particles, boolean icon) throws Exception {
             when(mockConfig.isSeparateInventory()).thenReturn(false);
             when(mockConfig.isSeparateEnderChest()).thenReturn(false);
             when(mockConfig.isSeparateExperience()).thenReturn(false);
@@ -836,12 +837,7 @@ class InventoryIsolationServiceTest {
 
             PotionEffectType speedType = mock(PotionEffectType.class);
             when(speedType.getName()).thenReturn("SPEED");
-            PotionEffect speedEffect = mock(PotionEffect.class);
-            when(speedEffect.getType()).thenReturn(speedType);
-            when(speedEffect.getDuration()).thenReturn(600);
-            when(speedEffect.getAmplifier()).thenReturn(1);
-            when(speedEffect.isAmbient()).thenReturn(false);
-            when(speedEffect.hasParticles()).thenReturn(true);
+            PotionEffect speedEffect = new PotionEffect(speedType, 600, 1, false, particles, icon);
             doReturn(Collections.singletonList(speedEffect)).when(player).getActivePotionEffects();
 
             WorldInventory inventory = UltiWorldsTestHelper.createSampleWorldInventory(
@@ -850,8 +846,16 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            inventory = writtenSnapshot();
-            assertThat(inventory.getEffectsData()).contains("SPEED");
+            mockQueryReturning(writtenSnapshot());
+            try (var potionTypes = mockStatic(PotionEffectType.class)) {
+                potionTypes.when(() -> PotionEffectType.getByName("SPEED")).thenReturn(speedType);
+                service.loadInventory(player, "world");
+            }
+
+            var restored = org.mockito.ArgumentCaptor.forClass(PotionEffect.class);
+            verify(player).addPotionEffect(restored.capture());
+            assertThat(restored.getValue().hasParticles()).isEqualTo(particles);
+            assertThat(restored.getValue().hasIcon()).isEqualTo(icon);
         }
 
         @Test
@@ -1011,9 +1015,10 @@ class InventoryIsolationServiceTest {
             verify(player.getEnderChest(), never()).setContents(any());
         }
 
-        @Test
-        @DisplayName("loadInventory should load effects and clear existing ones")
-        void loadInventoryEffects() {
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        @DisplayName("Legacy effects inherit icon visibility from particles and replace existing effects")
+        void loadInventoryEffects(boolean particles) {
             when(mockConfig.isSeparateInventory()).thenReturn(false);
             when(mockConfig.isSeparateEnderChest()).thenReturn(false);
             when(mockConfig.isSeparateExperience()).thenReturn(false);
@@ -1035,7 +1040,7 @@ class InventoryIsolationServiceTest {
 
             WorldInventory inventory = UltiWorldsTestHelper.createSampleWorldInventory(
                     player.getUniqueId(), "world");
-            inventory.setEffectsData("SPEED,600,1,false,true");
+            inventory.setEffectsData("SPEED,600,1,false," + particles);
             mockQueryReturning(inventory);
 
             PotionEffectType speedType = mock(PotionEffectType.class);
@@ -1047,8 +1052,7 @@ class InventoryIsolationServiceTest {
 
             // Should clear existing effects
             verify(player).removePotionEffect(slowType);
-            // Should add new effect
-            verify(player).addPotionEffect(any(PotionEffect.class));
+            verify(player).addPotionEffect(argThat(effect -> effect.hasIcon() == particles));
         }
 
         @Test

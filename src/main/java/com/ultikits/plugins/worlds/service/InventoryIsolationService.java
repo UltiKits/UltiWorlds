@@ -354,7 +354,9 @@ public class InventoryIsolationService {
               .append(",")
               .append(effect.isAmbient())
               .append(",")
-              .append(effect.hasParticles());
+              .append(effect.hasParticles())
+              .append(',')
+              .append(effect.hasIcon());
         }
         return sb.toString();
     }
@@ -364,15 +366,17 @@ public class InventoryIsolationService {
         List<PotionEffect> effects = new ArrayList<>();
         for (String encoded : data.split(";", -1)) {
             String[] parts = encoded.split(",", -1);
-            if (parts.length < 3 || parts.length > 5) throw new IllegalArgumentException("Invalid effect");
+            if (parts.length < 3 || parts.length > 6) throw new IllegalArgumentException("Invalid effect");
             PotionEffectType type = Objects.requireNonNull(PotionEffectType.getByName(parts[0]), "Unknown effect");
             int duration = Integer.parseInt(parts[1]);
             int amplifier = Integer.parseInt(parts[2]);
             if (duration < -1 || !inRange(amplifier, 0, 255)) {
                 throw new IllegalArgumentException("Invalid effect duration or amplifier");
             }
-            effects.add(new PotionEffect(type, duration, amplifier,
-                    parts.length > 3 && flag(parts[3]), parts.length <= 4 || flag(parts[4])));
+            boolean ambient = parts.length > 3 && flag(parts[3]);
+            boolean particles = parts.length <= 4 || flag(parts[4]);
+            boolean icon = parts.length > 5 ? flag(parts[5]) : particles;
+            effects.add(new PotionEffect(type, duration, amplifier, ambient, particles, icon));
         }
         return effects;
     }
