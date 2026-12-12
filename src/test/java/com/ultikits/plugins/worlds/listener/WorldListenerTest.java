@@ -14,6 +14,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -21,6 +22,8 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.*;
 
@@ -346,6 +349,42 @@ class WorldListenerTest {
     @Nested
     @DisplayName("Creature Spawn Control")
     class CreatureSpawnControl {
+
+        @ParameterizedTest
+        @CsvSource({
+                "HUSK, NATURAL, false, true, true",
+                "CAVE_SPIDER, SPAWNER, false, true, true",
+                "HUSK, NATURAL, true, false, false",
+                "HOGLIN, NATURAL, false, true, true",
+                "HOGLIN, NATURAL, true, false, false",
+                "CHICKEN, EGG, true, false, true",
+                "DONKEY, NATURAL, true, false, true",
+                "MOOSHROOM, BREEDING, true, false, true",
+                "DONKEY, NATURAL, false, true, false",
+                "COD, NATURAL, true, false, true",
+                "BAT, NATURAL, true, false, true",
+                "ZOMBIE, COMMAND, false, false, false",
+                "COW, CUSTOM, false, false, false",
+                "ZOMBIE, SPAWNER_EGG, false, false, false",
+                "COW, DISPENSE_EGG, false, false, false"
+        })
+        void spawnRules(EntityType type, SpawnReason reason, boolean monsters, boolean animals, boolean cancelled) {
+            World world = mock(World.class);
+            when(world.getName()).thenReturn("world");
+            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
+            settings.setMonstersEnabled(monsters);
+            settings.setAnimalsEnabled(animals);
+            when(mockWorldService.getOrCreateSettings("world")).thenReturn(settings);
+
+            CreatureSpawnEvent event = mock(CreatureSpawnEvent.class);
+            when(event.getLocation()).thenReturn(new Location(world, 0, 64, 0));
+            when(event.getEntityType()).thenReturn(type);
+            when(event.getSpawnReason()).thenReturn(reason);
+
+            listener.onCreatureSpawn(event);
+
+            verify(event, times(cancelled ? 1 : 0)).setCancelled(true);
+        }
 
         @Test
         @DisplayName("onCreatureSpawn should cancel monsters when disabled")

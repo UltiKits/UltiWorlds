@@ -11,8 +11,12 @@ import com.ultikits.ultitools.annotations.PostConstruct;
 
 import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.entity.Ambient;
+import org.bukkit.entity.Animals;
+import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.WaterMob;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,6 +24,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -234,54 +239,25 @@ public class WorldListener implements Listener {
     
     @EventHandler(priority = EventPriority.HIGH)
     public void onCreatureSpawn(CreatureSpawnEvent event) {
+        SpawnReason reason = event.getSpawnReason();
+        if (reason == SpawnReason.COMMAND || reason == SpawnReason.CUSTOM
+                || reason == SpawnReason.SPAWNER_EGG || reason == SpawnReason.DISPENSE_EGG) {
+            return;
+        }
+
         World world = event.getLocation().getWorld();
         if (world == null) return;
-        
+
+        Class<? extends Entity> type = event.getEntityType().getEntityClass();
+        if (type == null) return;
+
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-        
-        switch (event.getEntityType()) {
-            case ZOMBIE:
-            case SKELETON:
-            case SPIDER:
-            case CREEPER:
-            case ENDERMAN:
-            case WITCH:
-            case SLIME:
-            case PHANTOM:
-            case DROWNED:
-            case BLAZE:
-            case GHAST:
-            case WITHER_SKELETON:
-            case PIGLIN:
-            case PIGLIN_BRUTE:
-            case HOGLIN:
-            case ZOGLIN:
-            case WARDEN:
-                if (!settings.isMonstersEnabled()) {
-                    event.setCancelled(true);
-                }
-                break;
-            case COW:
-            case PIG:
-            case SHEEP:
-            case CHICKEN:
-            case HORSE:
-            case RABBIT:
-            case WOLF:
-            case CAT:
-            case FOX:
-            case BEE:
-            case GOAT:
-            case FROG:
-            case AXOLOTL:
-            case CAMEL:
-            case SNIFFER:
-                if (!settings.isAnimalsEnabled()) {
-                    event.setCancelled(true);
-                }
-                break;
-            default:
-                break;
+        // Enemy takes precedence for mobs such as hoglins that also implement Animals.
+        if (Enemy.class.isAssignableFrom(type)) {
+            if (!settings.isMonstersEnabled()) event.setCancelled(true);
+        } else if (Animals.class.isAssignableFrom(type) || WaterMob.class.isAssignableFrom(type)
+                || Ambient.class.isAssignableFrom(type)) {
+            if (!settings.isAnimalsEnabled()) event.setCancelled(true);
         }
     }
     
