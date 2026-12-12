@@ -118,7 +118,7 @@ public class InventoryIsolationService {
         if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
             WorldInventory stored = find(player.getUniqueId(), group);
-            write(snapshot(player, group, stored), stored == null);
+            write(snapshot(player, group, stored).row(), stored == null);
         } catch (Exception e) {
             String message = WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"),
                     Arg.string("player", player.getName()));
@@ -126,24 +126,32 @@ public class InventoryIsolationService {
         }
     }
 
-    private WorldInventory snapshot(Player player, String group, WorldInventory stored) {
+    private record Snapshot(WorldInventory row, ItemStack[] contents, ItemStack[] armor,
+                            ItemStack hand, ItemStack[] chest, Collection<PotionEffect> effects) {}
+
+    private Snapshot snapshot(Player player, String group, WorldInventory stored) {
         // Operators may return a cached entity. Keep disabled fields without editing that entity.
         WorldInventory inv = stored == null ? WorldInventory.create(player.getUniqueId(), group)
                 : stored.copyWithoutId();
         if (stored != null) inv.setId(stored.getId());
+        ItemStack[] contents = null;
+        ItemStack[] armor = null;
+        ItemStack hand = null;
+        ItemStack[] chest = null;
+        Collection<PotionEffect> effects = List.of();
         if (config.isSeparateInventory()) {
-            inv.setInventoryData(Objects.requireNonNull(
-                    ItemStackUtils.serializeItems(player.getInventory().getContents()), "inventory serialization failed"));
-            inv.setArmorData(Objects.requireNonNull(
-                    ItemStackUtils.serializeItems(player.getInventory().getArmorContents()), "armor serialization failed"));
-            ItemStack hand = player.getInventory().getItemInOffHand();
+            contents = player.getInventory().getContents();
+            armor = player.getInventory().getArmorContents();
+            hand = player.getInventory().getItemInOffHand();
+            inv.setInventoryData(encode(contents, "inventory"));
+            inv.setArmorData(encode(armor, "armor"));
             inv.setOffHandData(hand == null ? null :
                     Objects.requireNonNull(ItemStackUtils.serializeItem(hand), "off-hand serialization failed"));
         }
 
         if (config.isSeparateEnderChest()) {
-            inv.setEnderChestData(Objects.requireNonNull(
-                    ItemStackUtils.serializeItems(player.getEnderChest().getContents()), "ender chest serialization failed"));
+            chest = player.getEnderChest().getContents();
+            inv.setEnderChestData(encode(chest, "ender chest"));
         }
 
         if (config.isSeparateExperience()) {
@@ -162,10 +170,16 @@ public class InventoryIsolationService {
         }
 
         if (config.isSeparateEffects()) {
-            inv.setEffectsData(serializeEffects(player.getActivePotionEffects()));
+            effects = List.copyOf(player.getActivePotionEffects());
+            inv.setEffectsData(serializeEffects(effects));
         }
 
-        return inv;
+        validate(inv);
+        return new Snapshot(inv, contents, armor, hand, chest, effects);
+    }
+
+    private static String encode(ItemStack[] items, String field) {
+        return Objects.requireNonNull(ItemStackUtils.serializeItems(items), field + " serialization failed");
     }
 
     private void write(WorldInventory snapshot, boolean fresh) {
@@ -174,8 +188,18 @@ public class InventoryIsolationService {
             int rows = dataOperator.updateCounted(snapshot);
             if (rows != 1) throw new IllegalStateException("Expected one source row, wrote " + rows);
         } catch (RuntimeException failure) {
-            if (fresh) dataOperator.delById(snapshot.getId());
+            if (fresh) rollback(snapshot, null, failure);
             throw failure;
+        }
+    }
+
+    // Compensate only after a new insert or a confirmed write followed by a failed restore.
+    private void rollback(WorldInventory written, WorldInventory previous, RuntimeException failure) {
+        try {
+            if (previous == null) dataOperator.delById(written.getId());
+            else write(previous, false);
+        } catch (RuntimeException rollbackFailure) {
+            failure.addSuppressed(rollbackFailure);
         }
     }
 
@@ -184,69 +208,115 @@ public class InventoryIsolationService {
      */
     public void loadInventory(Player player, String worldName) {
         String group = getWorldGroup(worldName);
-        WorldInventory inv = getOrCreateInventory(player.getUniqueId(), group);
-        
+        if (player.getPersistentDataContainer().has(OWNER)) return;
         try {
-            // Load inventory
-            if (config.isSeparateInventory()) {
-                if (inv.getInventoryData() != null) {
-                    ItemStack[] contents = ItemStackUtils.deserializeItems(inv.getInventoryData());
-                    player.getInventory().setContents(contents);
-                } else {
-                    player.getInventory().clear();
-                }
-                
-                if (inv.getArmorData() != null) {
-                    ItemStack[] armor = ItemStackUtils.deserializeItems(inv.getArmorData());
-                    player.getInventory().setArmorContents(armor);
-                }
-                
-                if (inv.getOffHandData() != null) {
-                    ItemStack offHand = ItemStackUtils.deserializeItem(inv.getOffHandData());
-                    player.getInventory().setItemInOffHand(offHand);
-                }
-            }
-            
-            // Load ender chest
-            if (config.isSeparateEnderChest() && inv.getEnderChestData() != null) {
-                ItemStack[] enderContents = ItemStackUtils.deserializeItems(inv.getEnderChestData());
-                player.getEnderChest().setContents(enderContents);
-            }
-            
-            // Load experience
-            if (config.isSeparateExperience()) {
-                player.setLevel(inv.getExperienceLevel());
-                player.setExp(inv.getExperiencePoints());
-            }
-            
-            // Load health
-            if (config.isSeparateHealth()) {
-                player.setMaxHealth(inv.getMaxHealth());
-                player.setHealth(Math.min(inv.getHealth(), inv.getMaxHealth()));
-            }
-            
-            // Load hunger
-            if (config.isSeparateHunger()) {
-                player.setFoodLevel(inv.getFoodLevel());
-                player.setSaturation(inv.getSaturation());
-            }
-            
-            // Load effects
-            if (config.isSeparateEffects()) {
-                // Clear existing effects
-                for (PotionEffect effect : player.getActivePotionEffects()) {
-                    player.removePotionEffect(effect.getType());
-                }
-                // Apply saved effects
-                if (inv.getEffectsData() != null) {
-                    deserializeAndApplyEffects(player, inv.getEffectsData());
-                }
-            }
-        } catch (Exception e) {
-            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.load_failed"), Arg.string("player", player.getName())), e);
+            Snapshot live = snapshot(player, getWorldGroup(player.getWorld().getName()), null);
+            Snapshot destination = prepare(player.getUniqueId(), group, live);
+            applyOrRestore(player, destination, live);
+        } catch (Exception failure) {
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.load_failed"),
+                    Arg.string("player", player.getName())), failure);
         }
     }
-    
+
+    private Snapshot prepare(UUID player, String group, Snapshot live) {
+        WorldInventory row = find(player, group);
+        if (row == null) {
+            return new Snapshot(WorldInventory.create(player, group), null, null, null, null, List.of());
+        }
+        validate(row);
+        ItemStack[] contents = null;
+        ItemStack[] armor = null;
+        ItemStack hand = null;
+        if (config.isSeparateInventory()) {
+            contents = decode(row.getInventoryData(), live.contents().length, "inventory");
+            armor = decode(row.getArmorData(), live.armor().length, "armor");
+            // A serialized AIR item decodes to a valid one-slot array containing null.
+            if (row.getOffHandData() != null) {
+                hand = decode(row.getOffHandData(), 1, "off-hand")[0];
+            }
+        }
+        ItemStack[] chest = config.isSeparateEnderChest()
+                ? decode(row.getEnderChestData(), live.chest().length, "ender chest") : null;
+        return new Snapshot(row, contents, armor, hand, chest,
+                config.isSeparateEffects() ? decodeEffects(row.getEffectsData()) : List.of());
+    }
+
+    private static ItemStack[] decode(String data, int size, String field) {
+        ItemStack[] items = ItemStackUtils.deserializeItems(data);
+        if (items == null || items.length != size) {
+            throw new IllegalArgumentException("Invalid " + field + " data");
+        }
+        return items;
+    }
+
+    private void validate(WorldInventory row) {
+        if (config.isSeparateExperience() && (row.getExperienceLevel() < 0
+                || !inRange(row.getExperiencePoints(), 0, 1))) {
+            throw new IllegalArgumentException("Invalid experience");
+        }
+        if (config.isSeparateHealth() && (!Double.isFinite(row.getMaxHealth()) || row.getMaxHealth() <= 0
+                || !inRange(row.getHealth(), 0, Double.MAX_VALUE))) {
+            throw new IllegalArgumentException("Invalid health");
+        }
+        if (config.isSeparateHunger() && (!inRange(row.getFoodLevel(), 0, 20)
+                || !inRange(row.getSaturation(), 0, 20))) {
+            throw new IllegalArgumentException("Invalid hunger");
+        }
+    }
+
+    private static boolean inRange(double value, double min, double max) {
+        return value >= min && value <= max;
+    }
+
+    private void applyOrRestore(Player player, Snapshot destination, Snapshot live) {
+        try {
+            apply(player, destination);
+        } catch (RuntimeException failure) {
+            try {
+                apply(player, live);
+            } catch (RuntimeException restoreFailure) {
+                failure.addSuppressed(restoreFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private void apply(Player player, Snapshot state) {
+        WorldInventory row = state.row();
+        if (config.isSeparateInventory()) {
+            if (state.contents() == null) {
+                player.getInventory().clear();
+            } else {
+                player.getInventory().setContents(state.contents());
+                player.getInventory().setArmorContents(state.armor());
+                player.getInventory().setItemInOffHand(state.hand());
+            }
+        }
+        if (config.isSeparateEnderChest()) {
+            if (state.chest() == null) player.getEnderChest().clear();
+            else player.getEnderChest().setContents(state.chest());
+        }
+        if (config.isSeparateExperience()) {
+            player.setLevel(row.getExperienceLevel());
+            player.setExp(row.getExperiencePoints());
+        }
+        if (config.isSeparateHealth()) {
+            player.setMaxHealth(row.getMaxHealth());
+            player.setHealth(Math.min(row.getHealth(), row.getMaxHealth()));
+        }
+        if (config.isSeparateHunger()) {
+            player.setFoodLevel(row.getFoodLevel());
+            player.setSaturation(row.getSaturation());
+        }
+        if (config.isSeparateEffects()) {
+            for (PotionEffect effect : player.getActivePotionEffects()) {
+                player.removePotionEffect(effect.getType());
+            }
+            state.effects().forEach(player::addPotionEffect);
+        }
+    }
+
     /**
      * Find an inventory without creating a placeholder.
      */
@@ -257,17 +327,6 @@ public class InventoryIsolationService {
             .first();
     }
 
-    private WorldInventory getOrCreateInventory(UUID playerUuid, String worldGroup) {
-        WorldInventory existing = find(playerUuid, worldGroup);
-        if (existing != null) {
-            return existing;
-        }
-
-        WorldInventory inv = WorldInventory.create(playerUuid, worldGroup);
-        dataOperator.insert(inv);
-        return inv;
-    }
-    
     /**
      * Serialize potion effects to string.
      */
@@ -288,33 +347,32 @@ public class InventoryIsolationService {
         return sb.toString();
     }
     
-    /**
-     * Deserialize and apply potion effects.
-     */
-    private void deserializeAndApplyEffects(Player player, String data) {
-        if (data == null || data.isEmpty()) return;
-        
-        String[] effects = data.split(";");
-        for (String effectStr : effects) {
-            String[] parts = effectStr.split(",");
-            if (parts.length >= 3) {
-                try {
-                    PotionEffectType type = PotionEffectType.getByName(parts[0]);
-                    if (type != null) {
-                        int duration = Integer.parseInt(parts[1]);
-                        int amplifier = Integer.parseInt(parts[2]);
-                        boolean ambient = parts.length > 3 && Boolean.parseBoolean(parts[3]);
-                        boolean particles = parts.length <= 4 || Boolean.parseBoolean(parts[4]);
-                        
-                        player.addPotionEffect(new PotionEffect(type, duration, amplifier, ambient, particles));
-                    }
-                } catch (Exception ignored) {
-                    // Skip invalid effects
-                }
+    private static List<PotionEffect> decodeEffects(String data) {
+        if (data == null || data.isEmpty()) return List.of();
+        List<PotionEffect> effects = new ArrayList<>();
+        for (String encoded : data.split(";", -1)) {
+            String[] parts = encoded.split(",", -1);
+            if (parts.length < 3 || parts.length > 5) throw new IllegalArgumentException("Invalid effect");
+            PotionEffectType type = Objects.requireNonNull(PotionEffectType.getByName(parts[0]), "Unknown effect");
+            int duration = Integer.parseInt(parts[1]);
+            int amplifier = Integer.parseInt(parts[2]);
+            if (duration < -1 || !inRange(amplifier, 0, 255)) {
+                throw new IllegalArgumentException("Invalid effect duration or amplifier");
             }
+            effects.add(new PotionEffect(type, duration, amplifier,
+                    parts.length > 3 && flag(parts[3]), parts.length <= 4 || flag(parts[4])));
         }
+        return effects;
     }
-    
+
+    private static boolean flag(String value) {
+        return switch (value) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("Invalid effect flag");
+        };
+    }
+
     /**
      * Handle player world change.
      */
@@ -322,6 +380,7 @@ public class InventoryIsolationService {
         transition(player, from, to);
     }
 
+    /** Called on the server thread after the world changes. Only a successful crossing clears ownership. */
     public TransitionResult transition(Player player, World from, World to) {
         String previous = getWorldGroup(from.getName());
         String target = getWorldGroup(to.getName());
@@ -337,9 +396,15 @@ public class InventoryIsolationService {
 
         try {
             WorldInventory stored = find(player.getUniqueId(), source);
-            WorldInventory live = snapshot(player, source, stored);
-            write(live, stored == null);
-            loadInventory(player, to.getName());
+            Snapshot live = snapshot(player, source, stored);
+            Snapshot destination = prepare(player.getUniqueId(), target, live);
+            write(live.row(), stored == null);
+            try {
+                applyOrRestore(player, destination, live);
+            } catch (RuntimeException failure) {
+                rollback(live.row(), stored, failure);
+                throw failure;
+            }
             data.remove(OWNER);
             return TransitionResult.SUCCESS;
         } catch (Exception failure) {
