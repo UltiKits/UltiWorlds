@@ -7,7 +7,19 @@ import com.ultikits.plugins.worlds.entity.WorldInventory;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 
+import com.ultikits.ultitools.utils.ItemStackUtils;
+import com.ultikits.ultitools.interfaces.impl.data.json.SimpleJsonDataOperator;
+import com.ultikits.plugins.worlds.testsupport.InterleavingDataOperator;
+import com.ultikits.ultitools.interfaces.impl.data.sqlite.SQLiteDataOperator;
+import com.ultikits.ultitools.manager.DataSourceTransactionManager;
+import org.sqlite.SQLiteDataSource;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.World;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.PlayerInventory;
@@ -44,6 +56,7 @@ class InventoryIsolationServiceTest {
         service = new InventoryIsolationService();
         mockConfig = UltiWorldsTestHelper.createDefaultConfig();
         mockDataOperator = mock(DataOperator.class);
+        doCallRealMethod().when(mockDataOperator).transaction(any(Runnable.class));
 
         UltiWorldsTestHelper.setField(service, "config", mockConfig);
         UltiWorldsTestHelper.setField(service, "dataOperator", mockDataOperator);
@@ -72,6 +85,324 @@ class InventoryIsolationServiceTest {
         when(mockQuery.eq(any())).thenReturn(mockQuery);
         when(mockQuery.first()).thenReturn(result);
         return mockQuery;
+    }
+
+    private WorldInventory writtenSnapshot() {
+        var saved = org.mockito.ArgumentCaptor.forClass(WorldInventory.class);
+        verify(mockDataOperator).updateCounted(saved.capture());
+        return saved.getValue();
+    }
+
+    private World world(String name) {
+        World world = mock(World.class);
+        when(world.getName()).thenReturn(name);
+        return world;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"exception", "zero", "multiple", "serialization", "armor", "off-hand", "chest"})
+    void failedSaveKeepsLiveInventory(String failure) {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        source.setInventoryData("old");
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData("saved");
+        target.setArmorData("armor");
+        target.setEnderChestData("chest");
+        when(mockQueryReturning(source).first()).thenReturn(source, target);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            codec.when(() -> ItemStackUtils.deserializeItems("saved")).thenReturn(new ItemStack[36]);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            codec.when(() -> ItemStackUtils.deserializeItems("chest")).thenReturn(new ItemStack[27]);
+            switch (failure) {
+                case "exception" -> when(mockDataOperator.updateCounted(any())).thenThrow(new IllegalStateException("offline"));
+                case "zero" -> when(mockDataOperator.updateCounted(any())).thenReturn(0);
+                case "multiple" -> when(mockDataOperator.updateCounted(any())).thenReturn(2);
+                case "serialization" -> codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn(null);
+                case "armor" -> codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live", null);
+                case "chest" -> codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live", "armor", null);
+                case "off-hand" -> {
+                    var inventory = player.getInventory();
+                    when(inventory.getItemInOffHand()).thenReturn(mock(ItemStack.class));
+                }
+            }
+            service.onWorldChange(player, world("origin"), world("target"));
+            verify(player.getInventory(), never()).setContents(any());
+            assertThat(source.getInventoryData()).isEqualTo("old");
+            verify(mockDataOperator, times(Set.of("exception", "zero", "multiple").contains(failure) ? 1 : 0)).updateCounted(any());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
+            clearInvocations(mockDataOperator);
+            // Quit has no module write. Bukkit persists the owner with the live player data.
+            service.saveInventory(player, "target");
+            Player rejoined = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
+            player.getPersistentDataContainer().copyTo(rejoined.getPersistentDataContainer(), true);
+            doReturn(player.getInventory()).when(rejoined).getInventory();
+            service.saveInventory(rejoined, "target");
+            assertThat(service.transition(rejoined, world("target"), world("origin")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+            verify(mockDataOperator, never()).updateCounted(any());
+            verify(player.getInventory(), never()).setContents(any());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"inventory", "armor", "hand", "chest", "effects", "experience",
+            "health", "hunger", "oversize", "lookup"})
+    void corruptDestinationPreventsWriteAndPartialRestore(String failure) {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData("saved");
+        target.setArmorData("armor");
+        target.setEnderChestData("chest");
+        when(mockConfig.isSeparateEffects()).thenReturn(true);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        when(mockConfig.isSeparateHealth()).thenReturn(true);
+        when(mockConfig.isSeparateHunger()).thenReturn(true);
+        var query = mockQueryReturning(source);
+        when(query.first()).thenReturn(source, target);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            codec.when(() -> ItemStackUtils.deserializeItems("saved")).thenReturn(new ItemStack[36]);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            codec.when(() -> ItemStackUtils.deserializeItems("chest")).thenReturn(new ItemStack[27]);
+            switch (failure) {
+                case "inventory" -> target.setInventoryData("broken");
+                case "armor" -> target.setArmorData("broken");
+                case "hand" -> target.setOffHandData("broken");
+                case "chest" -> target.setEnderChestData("broken");
+                case "effects" -> target.setEffectsData("malformed");
+                case "experience" -> target.setExperiencePoints(Float.NaN);
+                case "health" -> target.setMaxHealth(0);
+                case "hunger" -> target.setFoodLevel(-1);
+                case "oversize" -> codec.when(() -> ItemStackUtils.deserializeItems("saved")).thenReturn(new ItemStack[100]);
+                case "lookup" -> when(query.first()).thenReturn(source).thenThrow(new IllegalStateException("offline"));
+            }
+            assertThat(service.transition(player, world("origin"), world("target")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+            verify(mockDataOperator, never()).updateCounted(any());
+            verify(mockDataOperator, never()).insert(any());
+            verify(player.getInventory(), never()).setContents(any());
+            verify(player, never()).setLevel(anyInt());
+            verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
+            verify(UltiWorldsTestHelper.getMockLogger()).error(
+                    argThat((String text) -> text.contains("TestPlayer") && text.contains("origin")
+                            && text.contains("target")), any(Exception.class));
+            service.saveInventory(player, "target");
+            service.onWorldChange(player, world("target"), world("origin"));
+            verify(mockDataOperator, never()).updateCounted(any());
+        }
+    }
+
+    @Test
+    void crossingToNewGroupAfterFailureSavesOnlyOriginalOwner() {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        WorldInventory corrupt = WorldInventory.create(player.getUniqueId(), "target");
+        corrupt.setInventoryData("broken");
+        var query = mockQueryReturning(source);
+        when(query.first()).thenReturn(source, corrupt, source, null);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            service.onWorldChange(player, world("origin"), world("target"));
+            assertThat(service.transition(player, world("target"), world("new")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+            verify(query, times(2)).eq("origin");
+            verify(query, times(1)).eq("target");
+            assertThat(writtenSnapshot().getWorldGroup()).isEqualTo("origin");
+            assertThat(corrupt.getInventoryData()).isEqualTo("broken");
+            verify(mockDataOperator, never()).insert(any());
+            verify(player.getInventory()).clear();
+            verify(player.getEnderChest()).clear();
+            service.saveInventory(player, "new");
+            verify(mockDataOperator).insert(argThat(row -> row.getWorldGroup().equals("new")));
+        }
+    }
+
+    @Test
+    void restoresLiveItemsAndPreviousRowIfLateSetterThrows() {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        source.setInventoryData("old");
+        var query = mockQueryReturning(source);
+        when(query.first()).thenReturn(source, null);
+        ItemStack[] live = player.getInventory().getContents();
+        var chest = player.getEnderChest();
+        doThrow(new IllegalArgumentException("setter failed")).when(chest).clear();
+        assertThat(service.transition(player, world("origin"), world("new")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        var order = inOrder(mockDataOperator, player.getInventory());
+        order.verify(mockDataOperator).updateCounted(any());
+        order.verify(player.getInventory()).clear();
+        order.verify(player.getInventory()).setContents(same(live));
+        order.verify(mockDataOperator).updateCounted(eq(source));
+        assertThat(source.getInventoryData()).isEqualTo("old");
+    }
+
+    @Test
+    void validEmptyOffHandAndDisabledCorruptChestAllowSwap() {
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData("saved");
+        target.setArmorData("armor");
+        target.setOffHandData("empty");
+        target.setEnderChestData("broken");
+        var query = mockQueryReturning(null);
+        when(query.first()).thenReturn(null, target);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            ItemStack[] items = new ItemStack[36];
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            codec.when(() -> ItemStackUtils.deserializeItems("saved")).thenReturn(items);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            codec.when(() -> ItemStackUtils.deserializeItems("empty")).thenReturn(new ItemStack[1]);
+            assertThat(service.transition(player, world("origin"), world("target")))
+                    .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+            var order = inOrder(mockDataOperator, player.getInventory());
+            order.verify(mockDataOperator).insert(any());
+            order.verify(mockDataOperator).updateCounted(any());
+            order.verify(player.getInventory()).setContents(same(items));
+            order.verify(player.getInventory()).setItemInOffHand(null);
+        }
+    }
+
+    @Test
+    void missingOffHandKeepsFullInventorySlot() {
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        ItemStack[] contents = new ItemStack[43];
+        contents[40] = mock(ItemStack.class);
+        var inventory = player.getInventory();
+        when(inventory.getContents()).thenReturn(new ItemStack[43]);
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData("full");
+        target.setArmorData("armor");
+        mockQueryReturning(target);
+        try (var codec = mockStatic(ItemStackUtils.class)) {
+            codec.when(() -> ItemStackUtils.serializeItems(any())).thenReturn("live");
+            codec.when(() -> ItemStackUtils.deserializeItems("full")).thenReturn(contents);
+            codec.when(() -> ItemStackUtils.deserializeItems("armor")).thenReturn(new ItemStack[4]);
+            service.loadInventory(player, "target");
+            verify(inventory).setContents(same(contents));
+            verify(inventory, never()).setItemInOffHand(null);
+        }
+    }
+
+    @Test
+    void jsonJournalFailureKeepsLiveInventory(@TempDir Path dir) throws Exception {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        UltiWorldsTestHelper.setField(service, "dataOperator", table);
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        source.setInventoryData("old");
+        table.insert(source);
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setInventoryData(ItemStackUtils.serializeItems(new ItemStack[36]));
+        target.setArmorData(ItemStackUtils.serializeItems(new ItemStack[4]));
+        target.setEnderChestData(ItemStackUtils.serializeItems(new ItemStack[27]));
+        table.insert(target);
+        table.flush();
+        // A regular file blocks journal creation even when the test can bypass permission bits.
+        Path journal = dir.resolve("items.ultitools-journal");
+        if (Files.isDirectory(journal)) Files.move(journal, dir.resolve("previous-journal"));
+        Files.createFile(journal);
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(table.getById(source.getId())).isEqualTo(source);
+        assertThat(table.getById(target.getId())).isEqualTo(target);
+        verify(player.getInventory(), never()).setContents(any());
+        verify(UltiWorldsTestHelper.getMockLogger()).error(contains("journal"), any(Exception.class));
+    }
+
+    @Test
+    void deletedDestinationRollsBackSourceWrite(@TempDir Path dir) throws Exception {
+        var db = new SQLiteDataSource();
+        db.setUrl("jdbc:sqlite:" + dir.resolve("inventory.db"));
+        var writer = new SQLiteDataOperator<>(db, WorldInventory.class);
+        writer.setTransactionManager(new DataSourceTransactionManager(db));
+        var other = new SQLiteDataOperator<>(db, WorldInventory.class);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        WorldInventory target = WorldInventory.create(player.getUniqueId(), "target");
+        target.setExperienceLevel(12);
+        writer.insert(source);
+        writer.insert(target);
+        var before = other.getById(source.getId());
+        var interleaved = new InterleavingDataOperator<>(writer, () -> other.delById(target.getId()), 1);
+        UltiWorldsTestHelper.setField(service, "dataOperator", interleaved);
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(interleaved.rowWrites()).isOne();
+        assertThat(other.getById(target.getId())).isNull();
+        assertThat(other.getById(source.getId())).isEqualTo(before);
+        verify(player, never()).setLevel(anyInt());
+        service.onWorldChange(player, world("target"), world("origin"));
+        assertThat(other.getById(target.getId())).isNull();
+    }
+
+    @Test
+    void failedLiveRestoreProtectsOnlySavedCopyUntilReturn(@TempDir Path dir) throws Exception {
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        UltiWorldsTestHelper.setField(service, "dataOperator", table);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        var chest = player.getEnderChest();
+        var inventory = player.getInventory();
+        doThrow(new IllegalStateException("clear failed")).when(chest).clear();
+        doThrow(new IllegalStateException("restore failed")).doNothing().when(inventory).setContents(any());
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        when(player.getLevel()).thenReturn(42);
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        verify(inventory).clear();
+        verify(inventory).setContents(any());
+        assertThat(table.getAll()).hasSize(1);
+        WorldInventory saved = table.getAll().getFirst();
+        assertThat(saved.getWorldGroup()).isEqualTo("origin");
+        assertThat(saved.getExperienceLevel()).isEqualTo(42);
+        var messages = UltiWorldsTestHelper.messages();
+        verify(player).sendMessage(messages.render(messages.key("worlds.inventory.recovery_required"), player));
+
+        Player rejoined = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
+        player.getPersistentDataContainer().copyTo(rejoined.getPersistentDataContainer(), true);
+        service.saveInventory(rejoined, "target");
+        assertThat(service.transition(rejoined, world("target"), world("third")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(table.getAll()).containsExactly(saved);
+        assertThat(service.transition(rejoined, world("third"), world("origin")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+        verify(rejoined.getInventory()).setContents(any());
+        verify(rejoined).setLevel(42);
+        assertThat(table.getAll()).containsExactly(saved);
+    }
+
+    @Test
+    void compensationRestoresCompleteRowIncludingTimestamp(@TempDir Path dir) throws Exception {
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        UltiWorldsTestHelper.setField(service, "dataOperator", table);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        source.setInventoryData("old");
+        table.insert(source);
+        WorldInventory before = table.getById(source.getId());
+        // Place the original timestamp outside the current millisecond without a timing race.
+        table.update("last_updated", 123L, source.getId());
+        before.setLastUpdated(123L);
+        assertThat(table.getById(source.getId())).isEqualTo(before);
+        var chest = player.getEnderChest();
+        doThrow(new IllegalStateException("clear failed")).when(chest).clear();
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        verify(player.getInventory()).clear();
+        verify(player.getInventory()).setContents(any());
+        assertThat(table.getById(source.getId())).isEqualTo(before);
     }
 
     @Nested
@@ -193,7 +524,7 @@ class InventoryIsolationServiceTest {
 
             String expected = com.ultikits.plugins.worlds.i18n.CatalogueText.text("en", "worlds.log.inventory.save_failed")
                     .replace("<player>", "TestPlayer");
-            verify(UltiWorldsTestHelper.getMockLogger()).error(expected);
+            verify(UltiWorldsTestHelper.getMockLogger()).error(eq(expected), any(Exception.class));
         }
 
         @Test
@@ -218,7 +549,7 @@ class InventoryIsolationServiceTest {
     class LoadInventory {
 
         @Test
-        @DisplayName("loadInventory without init should create new inventory when not found")
+        @DisplayName("loadInventory without init should clear a missing group")
         void loadInventoryWithoutInit() {
             // Note: @ConditionalOnConfig prevents this service from being created
             // when isolation is disabled, so loadInventory has no early-return guard.
@@ -227,7 +558,8 @@ class InventoryIsolationServiceTest {
 
             service.loadInventory(player, "world");
 
-            verify(mockDataOperator).insert(any(WorldInventory.class));
+            verify(mockDataOperator, never()).insert(any(WorldInventory.class));
+            verify(player.getInventory()).clear();
         }
 
         @Test
@@ -266,7 +598,7 @@ class InventoryIsolationServiceTest {
         }
 
         @Test
-        @DisplayName("loadInventory should create new inventory if not exists")
+        @DisplayName("loadInventory should clear a new group without inserting a placeholder")
         void loadInventoryCreateNew() {
             when(mockConfig.isInventoryIsolation()).thenReturn(true);
             when(mockConfig.getSharedWorldGroups()).thenReturn(Arrays.asList("world"));
@@ -279,7 +611,8 @@ class InventoryIsolationServiceTest {
 
             service.loadInventory(player, "world");
 
-            verify(mockDataOperator).insert(any(WorldInventory.class));
+            verify(mockDataOperator, never()).insert(any(WorldInventory.class));
+            verify(player.getInventory()).clear();
         }
     }
 
@@ -425,7 +758,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getExperienceLevel()).isEqualTo(42);
             assertThat(inventory.getExperiencePoints()).isEqualTo(0.85f);
         }
@@ -453,7 +786,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getHealth()).isEqualTo(15.0);
             assertThat(inventory.getMaxHealth()).isEqualTo(20.0);
         }
@@ -481,7 +814,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getFoodLevel()).isEqualTo(15);
             assertThat(inventory.getSaturation()).isEqualTo(3.5f);
         }
@@ -517,7 +850,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
-            verify(mockDataOperator).updateCounted(any(WorldInventory.class));
+            inventory = writtenSnapshot();
             assertThat(inventory.getEffectsData()).contains("SPEED");
         }
 
@@ -578,8 +911,8 @@ class InventoryIsolationServiceTest {
     class LoadInventoryExtended {
 
         @Test
-        @DisplayName("loadInventory should clear inventory when data is null")
-        void loadInventoryClearWhenNull() {
+        @DisplayName("loadInventory should preserve inventory when an existing row lacks data")
+        void loadInventoryRejectsNull() {
             when(mockConfig.isSeparateInventory()).thenReturn(true);
             when(mockConfig.isSeparateEnderChest()).thenReturn(false);
             when(mockConfig.isSeparateExperience()).thenReturn(false);
@@ -601,7 +934,7 @@ class InventoryIsolationServiceTest {
 
             service.loadInventory(player, "world");
 
-            verify(player.getInventory()).clear();
+            verify(player.getInventory(), never()).clear();
         }
 
         @Test
@@ -654,7 +987,7 @@ class InventoryIsolationServiceTest {
         }
 
         @Test
-        @DisplayName("loadInventory should load ender chest when data is non-null")
+        @DisplayName("loadInventory should reject missing ender chest data in an existing row")
         void loadInventoryEnderChest() {
             when(mockConfig.isSeparateInventory()).thenReturn(false);
             when(mockConfig.isSeparateEnderChest()).thenReturn(true);
@@ -675,9 +1008,6 @@ class InventoryIsolationServiceTest {
 
             service.loadInventory(player, "world");
 
-            // When data is null and separateEnderChest is true, the condition is:
-            // if (config.isSeparateEnderChest() && inv.getEnderChestData() != null)
-            // So it should NOT attempt to set contents
             verify(player.getEnderChest(), never()).setContents(any());
         }
 
@@ -856,7 +1186,7 @@ class InventoryIsolationServiceTest {
             inventory.setEffectsData("NONEXISTENT_EFFECT,600,1,false,true"); // unknown type
             mockQueryReturning(inventory);
 
-            // Should not throw, just skip invalid effects
+            // Reject the invalid snapshot without changing effects
             service.loadInventory(player, "world");
 
             verify(player, never()).addPotionEffect(any(org.bukkit.potion.PotionEffect.class));
@@ -994,6 +1324,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
+            inventory = writtenSnapshot();
             assertThat(inventory.getEffectsData()).contains("SPEED");
             assertThat(inventory.getEffectsData()).contains("REGENERATION");
             assertThat(inventory.getEffectsData()).contains(";"); // separator
@@ -1021,6 +1352,7 @@ class InventoryIsolationServiceTest {
 
             service.saveInventory(player, "world");
 
+            inventory = writtenSnapshot();
             assertThat(inventory.getEffectsData()).isEmpty();
         }
     }
