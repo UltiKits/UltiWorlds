@@ -210,7 +210,7 @@ worlds.removed_key_reason_gui_title: "从未有代码读取它：要自定义世
 worlds.removed_key_reason_message: "从未有代码读取它：要自定义世界相关消息，请编辑本模块的 messages/zh.yml 覆盖文件。"
 worlds.removed_key_reason_unload_empty_worlds: "它是已弃用的别名，从未有代码读取：是否卸载无人的世界由 auto_unload.enabled 决定，要修改请改那里。"
 worlds.removed_key_reason_unload_delay: "它是已弃用的别名，从未有代码读取：无人的世界在多少秒后卸载由 auto_unload.unload_after 决定，要修改请改那里。"
-worlds.config.default_world: "默认世界名称"
+worlds.config.default_world: "即使未列入 protected_worlds，默认世界也始终不会被自动卸载。"
 worlds.config.protected_worlds: "不可自动卸载或删除的世界"
 worlds.config.load_worlds_on_start: "随服务器自动加载的世界"
 worlds.config.auto_unload.enabled: "自动卸载空世界"
