@@ -313,13 +313,14 @@ public class WorldListener implements Listener {
         // Apply world PVP settings
         Player player = event.getPlayer();
         World world = player.getWorld();
-        WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-        
-        world.setPVP(settings.isPvpEnabled());
-        
-        // Handle inventory isolation
-        if (inventoryService != null) {
-            inventoryService.onWorldChange(player, event.getFrom(), world);
+        try {
+            WorldSettings settings = worldService.getOrCreateSettings(world.getName());
+            world.setPVP(settings.isPvpEnabled());
+        } finally {
+            // The player has already crossed even if the destination settings are unavailable.
+            if (inventoryService != null) {
+                inventoryService.onWorldChange(player, event.getFrom(), world);
+            }
         }
     }
 }

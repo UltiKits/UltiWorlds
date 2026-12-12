@@ -154,6 +154,10 @@ target. This is a mapping-level fact and does not change the 22-mapping count it
 `@EventHandler` methods, each guarding one distinct mechanic — no bundling needed, unlike the
 per-action guard clusters in other modules' listeners.
 
+For `ultiworlds.world.change-effects`, a failed destination settings read leaves PvP unchanged.
+The listener still calls the registered inventory service with both worlds so it can track
+which group owns the player's items (#98).
+
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultiworlds.protection.block-break | Cancel block-breaking in a world with `protect_break` enabled, unless the breaker holds `ultiworlds.bypass.protection` | event | break a block in a protected world | n/a | n/a | player | brief | WorldListener#onBlockBreak |
