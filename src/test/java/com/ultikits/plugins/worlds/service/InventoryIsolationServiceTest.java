@@ -236,7 +236,7 @@ class InventoryIsolationServiceTest {
         order.verify(mockDataOperator).updateCounted(any());
         order.verify(player.getInventory()).clear();
         order.verify(player.getInventory()).setContents(same(live));
-        order.verify(mockDataOperator).updateCounted(same(source));
+        order.verify(mockDataOperator).updateCounted(eq(source));
         assertThat(source.getInventoryData()).isEqualTo("old");
     }
 
@@ -380,6 +380,29 @@ class InventoryIsolationServiceTest {
         verify(rejoined.getInventory()).setContents(any());
         verify(rejoined).setLevel(42);
         assertThat(table.getAll()).containsExactly(saved);
+    }
+
+    @Test
+    void compensationRestoresCompleteRowIncludingTimestamp(@TempDir Path dir) throws Exception {
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        UltiWorldsTestHelper.setField(service, "dataOperator", table);
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory source = WorldInventory.create(player.getUniqueId(), "origin");
+        source.setInventoryData("old");
+        table.insert(source);
+        WorldInventory before = table.getById(source.getId());
+        // Place the original timestamp outside the current millisecond without a timing race.
+        table.update("last_updated", 123L, source.getId());
+        before.setLastUpdated(123L);
+        assertThat(table.getById(source.getId())).isEqualTo(before);
+        var chest = player.getEnderChest();
+        doThrow(new IllegalStateException("clear failed")).when(chest).clear();
+
+        assertThat(service.transition(player, world("origin"), world("target")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        verify(player.getInventory()).clear();
+        verify(player.getInventory()).setContents(any());
+        assertThat(table.getById(source.getId())).isEqualTo(before);
     }
 
     @Nested

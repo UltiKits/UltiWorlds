@@ -201,7 +201,7 @@ public class InventoryIsolationService {
     private void rollback(WorldInventory written, WorldInventory previous, RuntimeException failure) {
         try {
             if (previous == null) dataOperator.transaction(() -> dataOperator.delById(written.getId()));
-            else write(previous, false, null);
+            else write(previous.copyForRestore(), false, null);
         } catch (RuntimeException rollbackFailure) {
             failure.addSuppressed(rollbackFailure);
         }
