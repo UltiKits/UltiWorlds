@@ -560,8 +560,7 @@ public class InventoryIsolationService {
                 // A persisted world name does not prove this session loaded its inventory.
                 // Keep the marker through any failure so a later crossing must retry the load.
                 if (!Objects.equals(detourEntityIds.remove(player), player.getEntityId())) {
-                    Snapshot current = snapshot(player, source, null);
-                    applyOrRestore(player, prepare(player.getUniqueId(), target, current), current);
+                    restoreAfterDetour(player, target);
                     data.remove(INVENTORY_ORIGIN);
                     return complete(player, target);
                 }
@@ -586,6 +585,21 @@ public class InventoryIsolationService {
         } catch (Exception failure) {
             return failedTransition(player, source, target, failure);
         }
+    }
+
+    private void restoreAfterDetour(Player player, String target) {
+        // Neither group owns the items collected during a blocked crossing.
+        String key = "recovery/" + UUID.randomUUID();
+        Snapshot carried = snapshot(player, key, null);
+        Snapshot destination = prepare(player.getUniqueId(), target, carried);
+        write(carried.row(), true, destination.row().getId());
+
+        var notice = messages.key("worlds.inventory.carried_saved");
+        var name = Arg.string("player", player.getName());
+        var location = Arg.string("location", key);
+        plugin.getLogger().warn(WorldText.plain(messages, notice, name, location));
+        messages.send(player, notice, name, location);
+        applyOrRestore(player, destination, carried);
     }
 
     private TransitionResult transfer(Player player, String source, String target) {

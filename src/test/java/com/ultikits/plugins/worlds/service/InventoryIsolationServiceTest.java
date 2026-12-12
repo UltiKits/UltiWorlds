@@ -135,8 +135,9 @@ class InventoryIsolationServiceTest {
         return returning;
     }
 
-    @Test
-    void failedMigrationRestoresStoredInventory(@TempDir Path dir) throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void failedMigrationRestoresStoredInventory(boolean collectedBeforeRestart, @TempDir Path dir) throws Exception {
         var db = new SQLiteDataSource();
         db.setUrl("jdbc:sqlite:" + dir.resolve("inventory.db"));
         var table = new SQLiteDataOperator<>(db, WorldInventory.class);
@@ -159,7 +160,10 @@ class InventoryIsolationServiceTest {
         table.insert(group);
         var before = table.getById(hub.getId());
         Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", id);
+        join(player, "hub");
         service.onWorldChange(player, world("hub"), world("a"));
+        ItemStack[] carried = player.getInventory().getContents();
+        if (collectedBeforeRestart) carried[0] = mock(ItemStack.class, "11 emeralds");
         assertThat(table.getById(hub.getId())).isEqualTo(before);
 
         service.init();
@@ -167,16 +171,18 @@ class InventoryIsolationServiceTest {
         Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", id);
         player.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
         var inventory = returning.getInventory();
-        ItemStack[] emeralds = inventory.getContents();
+        ItemStack[] emeralds = carried.clone();
+        when(inventory.getContents()).thenReturn(emeralds);
+        join(returning, "a");
+        if (!collectedBeforeRestart) emeralds[0] = mock(ItemStack.class, "11 emeralds");
         ItemStack[] gold = new ItemStack[36];
         ItemStack[] diamonds = new ItemStack[36];
-        emeralds[0] = mock(ItemStack.class, "11 emeralds");
         gold[0] = mock(ItemStack.class, "3 gold ingots");
         diamonds[0] = mock(ItemStack.class, "diamonds");
         try (var codec = mockStatic(ItemStackUtils.class)) {
             codec.when(() -> ItemStackUtils.serializeItems(any())).thenAnswer(call -> {
                 ItemStack[] items = call.getArgument(0);
-                return items == emeralds ? "11 emeralds" : items == gold ? "3 gold ingots" : "armor";
+                return items == emeralds && items[0] != null ? "11 emeralds" : items == gold ? "3 gold ingots" : "armor";
             });
             codec.when(() -> ItemStackUtils.deserializeItems("3 gold ingots")).thenReturn(gold);
             codec.when(() -> ItemStackUtils.deserializeItems("diamonds")).thenReturn(diamonds);
@@ -189,10 +195,35 @@ class InventoryIsolationServiceTest {
             service.onWorldChange(returning, world("a"), world("hub"));
             assertThat(table.getById(hub.getId())).isEqualTo(before);
             assertThat(inventory.getContents()).isSameAs(gold);
+            var copies = table.getAll().stream().filter(row -> row.getWorldGroup().startsWith("recovery/")).toList();
+            assertThat(copies).as("durable recovery copy of the carried inventory").hasSize(1);
+            var copy = copies.getFirst();
+            assertThat(copy.getPlayerUuid()).isEqualTo(id.toString());
+            assertThat(copy.getInventoryData()).isEqualTo("11 emeralds");
+            verify(UltiWorldsTestHelper.getMockLogger()).warn(contains(copy.getWorldGroup()));
+            var notice = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
+            verify(returning).sendMessage(notice.capture());
+            assertThat(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                    .serialize(notice.getValue())).contains(copy.getWorldGroup());
             service.onWorldChange(returning, world("hub"), world("a"));
             assertThat(inventory.getContents()).isSameAs(diamonds);
+            assertThat(table.getById(copy.getId()).getInventoryData()).isEqualTo("11 emeralds");
             assertThat(table.getById(hub.getId()).getInventoryData()).isEqualTo("3 gold ingots");
         }
+    }
+
+    @Test
+    void recoveryWriteFailureKeepsCarriedItems() {
+        startIsolation("a,b");
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("group_0=a,b"));
+        Player returning = restartAfterBlockedCrossing();
+        mockQueryReturning(null);
+        when(mockDataOperator.updateCounted(any())).thenReturn(0);
+        assertThat(service.transition(returning, world("a"), world("hub")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        verify(returning, never()).setLevel(anyInt());
+        service.saveInventory(returning, "hub");
+        verify(mockDataOperator, never()).updateCounted(argThat(row -> row.getWorldGroup().equals("hub")));
     }
 
     @Test
@@ -202,8 +233,7 @@ class InventoryIsolationServiceTest {
         Player returning = restartAfterBlockedCrossing();
         mockQueryReturning(null);
         service.onWorldChange(returning, world("a"), world("other"));
-        verify(mockDataOperator, never()).updateCounted(any());
-        verify(mockDataOperator, never()).insert(any());
+        assertThat(writtenSnapshot().getWorldGroup()).startsWith("recovery/");
         verify(returning).setLevel(0);
     }
 
@@ -221,7 +251,7 @@ class InventoryIsolationServiceTest {
         mockQueryReturning(hub);
         service.onWorldChange(player, world("a"), world("hub"));
         verify(player).setLevel(7);
-        verify(mockDataOperator, never()).updateCounted(any());
+        assertThat(writtenSnapshot().getWorldGroup()).startsWith("recovery/");
     }
 
     @Test
@@ -234,8 +264,7 @@ class InventoryIsolationServiceTest {
                 .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
         service.saveInventory(returning, "hub");
         service.onWorldChange(returning, world("hub"), world("a"));
-        verify(mockDataOperator, never()).updateCounted(any());
-        verify(mockDataOperator, never()).insert(any());
+        assertThat(writtenSnapshot().getWorldGroup()).startsWith("recovery/");
         verify(returning).setLevel(0);
     }
 

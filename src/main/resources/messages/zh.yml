@@ -236,3 +236,4 @@ worlds.config.world_isolation.shared_worlds: "共享背包组（group_0=world,wo
 worlds.log.inventory.transition_failed: "<player> 的背包从 <source> 切换到 <target> 失败（<reason>）"
 worlds.inventory.transition_failed: "背包切换失败，物品已保留。请返回原世界或联系管理员。"
 worlds.inventory.recovery_required: "背包需要恢复，已保护保存的副本。请返回原世界恢复背包或联系管理员。"
+worlds.inventory.carried_saved: "已将 <player> 携带的背包保存到 ulti_world_inventory，恢复键为 <location>。请联系服务器管理员使用该键恢复物品。"
