@@ -290,6 +290,82 @@ class InventoryIsolationServiceTest {
     }
 
     @Test
+    void groupNamedWorldSwapsWithoutTakingTheSharedRow(@TempDir Path dir) throws Exception {
+        var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
+        when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        service.init();
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory shared = WorldInventory.create(player.getUniqueId(), "group_0");
+        shared.setExperienceLevel(11);
+        table.insert(shared);
+
+        assertThat(service.areWorldsShared("a", "group_0")).isFalse();
+        assertThat(service.areWorldsShared("a", "b")).isTrue();
+        when(player.getLevel()).thenReturn(7);
+        assertThat(service.transition(player, world("group_0"), world("a")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+        verify(player).setLevel(11);
+        service.init();
+        service.loadInventory(player, "group_0");
+        verify(player).setLevel(7);
+        assertThat(table.getById(shared.getId()).getExperienceLevel()).isEqualTo(11);
+        assertThat(table.getById(shared.getId()).getWorldGroup()).isNotEqualTo("group_0");
+        assertThat(table.getAll()).hasSize(2);
+    }
+
+    @Test
+    void groupNamedSingletonMovesOnceBeforeGroupIsAdded(@TempDir Path dir) throws Exception {
+        var db = new SQLiteDataSource();
+        db.setUrl("jdbc:sqlite:" + dir.resolve("inventory.db"));
+        var table = new SQLiteDataOperator<>(db, WorldInventory.class);
+        table.setTransactionManager(new DataSourceTransactionManager(db));
+        when(mockPlugin.getDataOperator(WorldInventory.class)).thenReturn(table);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of());
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        WorldInventory old = WorldInventory.create(player.getUniqueId(), "group_0");
+        old.setExperienceLevel(23);
+        old.setInventoryData("preserved");
+        table.insert(old);
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        service.init();
+        service.loadInventory(player, "group_0");
+        assertThat(table.getById(old.getId()).getWorldGroup()).isNotEqualTo("group_0");
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        service.init();
+        service.loadInventory(player, "group_0");
+        verify(player, times(2)).setLevel(23);
+        assertThat(table.getAll()).hasSize(1);
+        assertThat(table.getById(old.getId()).getInventoryData()).isEqualTo("preserved");
+        assertThat(table.getById(old.getId()).getLastUpdated()).isEqualTo(old.getLastUpdated());
+    }
+
+    @Test
+    void groupNamedWorldCannotClearPendingGroupOwnership() {
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,b"));
+        service.init();
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        var owner = new org.bukkit.NamespacedKey("ultiworlds", "inventory_owner");
+        var data = player.getPersistentDataContainer();
+        data.set(owner, org.bukkit.persistence.PersistentDataType.STRING, "group_0");
+        var query = mockQueryReturning(null);
+        when(query.first()).thenThrow(new IllegalStateException("offline"));
+
+        assertThat(service.transition(player, world("detour"), world("group_0")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.FAILED);
+        assertThat(data.has(owner)).isTrue();
+        service.init();
+        assertThat(service.transition(player, world("group_0"), world("b")))
+                .isEqualTo(InventoryIsolationService.TransitionResult.SUCCESS);
+        assertThat(data.has(owner)).isFalse();
+    }
+
+    @Test
     void jsonJournalFailureKeepsLiveInventory(@TempDir Path dir) throws Exception {
         Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
         var table = new SimpleJsonDataOperator<>(dir.resolve("items").toString(), WorldInventory.class);
