@@ -177,7 +177,7 @@ public class WorldService {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         int unloadAfter = config.getEmptyWorldUnloadAfter(); // in seconds
 
         for (World world : Bukkit.getWorlds()) {
@@ -195,7 +195,7 @@ public class WorldService {
                 Long emptyStart = emptyWorldTimers.get(worldName);
                 if (emptyStart == null) {
                     emptyWorldTimers.put(worldName, now);
-                } else if (now - emptyStart > unloadAfter * 1000L) {
+                } else if (now - emptyStart >= unloadAfter * 1000L) {
                     // World has been empty long enough, unload it
                     plugin.getLogger().info(
                         WorldText.plain(messages, messages.key("worlds.log.auto_unload"), Arg.string("world", worldName))
