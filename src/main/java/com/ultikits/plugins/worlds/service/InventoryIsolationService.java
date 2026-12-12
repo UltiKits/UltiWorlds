@@ -14,16 +14,18 @@ import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.utils.ItemStackUtils;
 
 import org.bukkit.NamespacedKey;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * Service for managing per-world inventory isolation.
@@ -36,6 +38,14 @@ import java.util.concurrent.ConcurrentHashMap;
 @ConditionalOnConfig(value = "config/worlds.yml", path = "world_isolation.enabled")
 public class InventoryIsolationService {
     
+    private static final NamespacedKey INVENTORY_ORIGIN = new NamespacedKey("ultiworlds", "inventory_origin");
+    private static final String GROUPS = "world_isolation.shared_worlds";
+    private static final String MIGRATED = "world_isolation.shared_world_ids_migrated";
+    private final Set<String> blockedWorlds = new HashSet<>();
+    // Only a continuous player session can vouch for items carried through a blocked world.
+    private final Map<Player, Integer> detourEntityIds = new WeakHashMap<>();
+    private boolean unavailable;
+
     @Autowired
     private Messages messages;
 
@@ -58,18 +68,63 @@ public class InventoryIsolationService {
         parseWorldGroups();
     }
     
-    /**
-     * Parse world groups from config.
-     */
+    // Only an intact legacy list defines positional keys. Never infer missing IDs on later boots.
+    private List<String> migrateGroups(List<String> entries) {
+        if (config.isSharedWorldIdsMigrated()) return entries;
+
+        List<String> identified = entries;
+        if (entries.stream().noneMatch(entry -> entry.contains("="))) {
+            identified = new ArrayList<>();
+            for (String entry : entries) {
+                identified.add("group_" + identified.size() + "=" + entry);
+            }
+            config.setSharedWorldGroups(identified);
+        }
+        config.setSharedWorldIdsMigrated(true);
+        try {
+            config.saveOperatorChange(GROUPS, MIGRATED);
+            return identified;
+        } catch (IOException | RuntimeException failure) {
+            config.setSharedWorldGroups(entries);
+            config.setSharedWorldIdsMigrated(false);
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.group_migration_failed")), failure);
+            return entries;
+        }
+    }
+
     private void parseWorldGroups() {
         worldGroupCache.clear();
-        // folded name -> the entry as the operator typed it, to name both sides of a duplicate
+        detourEntityIds.clear();
+        blockedWorlds.clear();
+        List<String> entries = config.getSharedWorldGroups();
+        unavailable = config.isLastLoadUnparseable() || config.isLastInitIncomplete()
+                || !config.isPresentInFile(GROUPS) || entries == null
+                || entries.stream().anyMatch(Objects::isNull)
+                || (!config.isSharedWorldIdsMigrated() && !config.sharedGroupsMatchFile());
+        if (unavailable) {
+            plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.group_mapping_unavailable")));
+            return;
+        }
+        List<String> groups = migrateGroups(entries);
+        Set<String> ids = new HashSet<>();
+        Set<String> duplicates = new HashSet<>();
+        for (String group : groups) {
+            String id = group.split("=", 2)[0].trim();
+            if (!ids.add(id)) duplicates.add(id);
+        }
+
         Map<String, String> firstEntries = new HashMap<>();
-        int groupIndex = 0;
-        
-        for (String groupStr : config.getSharedWorldGroups()) {
-            String groupName = "group_" + groupIndex++;
-            String[] worlds = groupStr.split(",");
+        for (String group : groups) {
+            String[] parts = group.split("=", 2);
+            String groupName = parts[0].trim();
+            String[] worlds = parts[parts.length - 1].split(",", -1);
+            if (parts.length != 2 || !groupName.matches("group_(0|[1-9][0-9]*)")
+                    || duplicates.contains(groupName) || Arrays.stream(worlds).anyMatch(String::isBlank)) {
+                plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.invalid_shared_group"),
+                        Arg.string("entry", group)));
+                for (String world : worlds) blockedWorlds.add(fold(world.trim()));
+                continue;
+            }
             for (String world : worlds) {
                 String entry = world.trim();
                 String key = fold(entry);
@@ -87,14 +142,37 @@ public class InventoryIsolationService {
         }
     }
     
+    private boolean isBlocked(String worldName) {
+        return unavailable || blockedWorlds.contains(fold(worldName));
+    }
+
     /**
      * Get the world group for a world.
-     * Worlds not in any group are their own group, under the name the server gives them, as
-     * before. The lookup ignores case, like the server's own world lookup, so an entry typed in
+     * Standalone worlds keep their names unless they resemble a group ID.
+     * The lookup ignores case, like the server's own world lookup, so an entry typed in
      * another case still applies (UltiKits/UltiWorlds#34).
      */
     public String getWorldGroup(String worldName) {
-        return worldGroupCache.getOrDefault(fold(worldName), worldName);
+        String group = worldGroupCache.get(fold(worldName));
+        if (group != null) return group;
+        return GROUP_ID.matcher(worldName).matches() ? WORLD_KEY + worldName : worldName;
+    }
+
+    // A slash cannot occur in a world directory name. Keep ordinary singleton keys unchanged.
+    private static final String WORLD_KEY = "world/";
+    private static final String GROUP_KEY = "group/";
+    private static final Pattern GROUP_ID =
+            Pattern.compile("group_(0|[1-9][0-9]*)", Pattern.CASE_INSENSITIVE);
+
+    private String inventoryKey(String worldName) {
+        String group = getWorldGroup(worldName);
+        return GROUP_ID.matcher(group).matches() ? GROUP_KEY + group : group;
+    }
+
+    // A legacy key has only one surviving inventory. Never offer it to both owners.
+    private String legacyOwner(String key) {
+        if (!GROUP_ID.matcher(key).matches()) return key;
+        return (worldGroupCache.containsValue(key) ? GROUP_KEY : WORLD_KEY) + key;
     }
 
     /** A world name folded for comparison: lower case in {@code Locale.ROOT}, whatever the server's locale. */
@@ -117,14 +195,26 @@ public class InventoryIsolationService {
 
     private static final NamespacedKey RECOVERY = new NamespacedKey("ultiworlds", "inventory_recovery");
 
+    // Before the first isolated load, Bukkit can still hold the old group's live inventory.
+    private static final NamespacedKey SPLIT = new NamespacedKey("ultiworlds", "inventory_split");
+
+    private String liveOwner(Player player, String key) {
+        if (key.startsWith(WORLD_KEY) && !player.getPersistentDataContainer().has(SPLIT)) {
+            return legacyOwner(key.substring(WORLD_KEY.length()));
+        }
+        return key;
+    }
+
     public enum TransitionResult { UNCHANGED, SUCCESS, FAILED }
 
     public void saveInventory(Player player, String worldName) {
-        String group = getWorldGroup(worldName);
-        if (player.getPersistentDataContainer().has(OWNER)) return;
+        if (isBlocked(worldName)) return;
+        String group = liveOwner(player, inventoryKey(worldName));
+        var data = player.getPersistentDataContainer();
+        if (data.has(OWNER) || data.has(INVENTORY_ORIGIN)) return;
         try {
             String live = player.getPersistentDataContainer().get(LIVE_GROUP, PersistentDataType.STRING);
-            if (live != null && !group.equals(live)) return;
+            if (live != null && !group.equals(legacyOwner(live))) return;
             WorldInventory stored = find(player.getUniqueId(), group);
             write(snapshot(player, group, stored).row(), stored == null, null);
         } catch (Exception e) {
@@ -141,7 +231,10 @@ public class InventoryIsolationService {
         // Operators may return a cached entity. Keep disabled fields without editing that entity.
         WorldInventory inv = stored == null ? WorldInventory.create(player.getUniqueId(), group)
                 : stored.copyWithoutId();
-        if (stored != null) inv.setId(stored.getId());
+        if (stored != null) {
+            inv.setId(stored.getId());
+            inv.setWorldGroup(group);
+        }
         ItemStack[] contents = null;
         ItemStack[] armor = null;
         ItemStack hand = null;
@@ -217,10 +310,12 @@ public class InventoryIsolationService {
      * Load player inventory for target world.
      */
     public void loadInventory(Player player, String worldName) {
-        String group = getWorldGroup(worldName);
-        if (player.getPersistentDataContainer().has(OWNER)) return;
+        if (isBlocked(worldName)) return;
+        String group = inventoryKey(worldName);
+        var data = player.getPersistentDataContainer();
+        if (data.has(OWNER) || data.has(INVENTORY_ORIGIN)) return;
         try {
-            Snapshot live = snapshot(player, getWorldGroup(player.getWorld().getName()), null);
+            Snapshot live = snapshot(player, inventoryKey(player.getWorld().getName()), null);
             Snapshot destination = prepare(player, group, live);
             applyOrRestore(player, destination, live);
             player.getPersistentDataContainer().set(LIVE_GROUP, PersistentDataType.STRING, group);
@@ -249,8 +344,14 @@ public class InventoryIsolationService {
         }
         ItemStack[] chest = config.isSeparateEnderChest()
                 ? decode(row.getEnderChestData(), live.chest().length, "ender chest") : null;
-        return new Snapshot(row, contents, armor, hand, chest,
-                config.isSeparateEffects() ? decodeEffects(row.getEffectsData(), player) : List.of());
+        Collection<PotionEffect> effects = config.isSeparateEffects() ? decodeEffects(row.getEffectsData(), player) : List.of();
+        // Only migrate after every enabled field has passed validation and decoding.
+        if (!group.equals(row.getWorldGroup())) {
+            row = row.copyForRestore();
+            row.setWorldGroup(group);
+            write(row, false, null);
+        }
+        return new Snapshot(row, contents, armor, hand, chest, effects);
     }
 
     private static ItemStack[] decode(String data, int size, String field) {
@@ -290,6 +391,9 @@ public class InventoryIsolationService {
     private void applyOrRestore(Player player, Snapshot destination, Snapshot live) {
         try {
             apply(player, destination);
+            if (destination.row().getWorldGroup().startsWith(WORLD_KEY)) {
+                player.getPersistentDataContainer().set(SPLIT, PersistentDataType.BOOLEAN, true);
+            }
         } catch (RuntimeException failure) {
             try {
                 apply(player, live);
@@ -340,6 +444,19 @@ public class InventoryIsolationService {
      * Find an inventory without creating a placeholder.
      */
     private WorldInventory find(UUID playerUuid, String worldGroup) {
+        WorldInventory current = lookup(playerUuid, worldGroup);
+        if (current != null || !(worldGroup.startsWith(GROUP_KEY) || worldGroup.startsWith(WORLD_KEY))) {
+            return current;
+        }
+        String legacy = worldGroup.substring(worldGroup.indexOf('/') + 1);
+        if (!legacyOwner(legacy).equals(worldGroup)) return null;
+
+        WorldInventory old = lookup(playerUuid, legacy);
+        // A case-insensitive SQL collation can also match another legacy spelling.
+        return old != null && legacy.equals(old.getWorldGroup()) ? old : null;
+    }
+
+    private WorldInventory lookup(UUID playerUuid, String worldGroup) {
         return dataOperator.query()
             .where("player_uuid").eq(playerUuid.toString())
             .where("world_group").eq(worldGroup)
@@ -422,15 +539,16 @@ public class InventoryIsolationService {
     /** Legacy player data has no group. Adopt the live inventory without touching storage. */
     public void onJoin(Player player) {
         var data = player.getPersistentDataContainer();
-        if (data.has(OWNER)) return;
+        if (data.has(OWNER) || data.has(INVENTORY_ORIGIN)) return;
         World current = player.getWorld();
-        // Resolve any pending crossing first. Only an unchanged crossing needs a group comparison.
+        // A blocked current world cannot be adopted as the live owner.
         if (transition(player, current, current) != TransitionResult.UNCHANGED) return;
-        String target = getWorldGroup(current.getName());
-        String source = data.get(LIVE_GROUP, PersistentDataType.STRING);
-        if (source == null) {
-            data.set(LIVE_GROUP, PersistentDataType.STRING, target);
-        } else if (!source.equals(target)) {
+        String target = inventoryKey(current.getName());
+        String owner = liveOwner(player, target);
+        String source = legacyOwner(data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, owner));
+        if (source.equals(owner)) {
+            data.set(LIVE_GROUP, PersistentDataType.STRING, owner);
+        } else {
             try {
                 transfer(player, source, target);
             } catch (Exception failure) {
@@ -441,14 +559,35 @@ public class InventoryIsolationService {
 
     /** Called on the server thread after the world changes. */
     public TransitionResult transition(Player player, World from, World to) {
-        String previous = getWorldGroup(from.getName());
-        String target = getWorldGroup(to.getName());
-        if (previous.equals(target)) return TransitionResult.UNCHANGED;
-
         var data = player.getPersistentDataContainer();
-        String source = data.getOrDefault(OWNER, PersistentDataType.STRING, previous);
+        // A failed transfer already has a trusted group, even while passing through a
+        // blocked world. Otherwise keep the origin world until its group can be resolved.
+        String owner = data.get(OWNER, PersistentDataType.STRING);
+        String pending = data.get(INVENTORY_ORIGIN, PersistentDataType.STRING);
+        String origin = pending == null ? from.getName() : pending;
+        if (isBlocked(to.getName()) || (owner == null && isBlocked(origin))) {
+            if (owner == null && pending == null) {
+                data.set(INVENTORY_ORIGIN, PersistentDataType.STRING, origin);
+                if (!isBlocked(origin)) detourEntityIds.put(player, player.getEntityId());
+            }
+            return TransitionResult.FAILED;
+        }
+        String previous = inventoryKey(origin);
+        String target = inventoryKey(to.getName());
+        String live = data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, liveOwner(player, previous));
+        String source = legacyOwner(owner == null ? live : owner);
         try {
-            if (!data.has(OWNER)) source = data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, source);
+            if (pending != null) {
+                // A persisted world name does not prove this session loaded its inventory.
+                // Keep the marker through any failure so a later crossing must retry the load.
+                if (!Objects.equals(detourEntityIds.remove(player), player.getEntityId())) {
+                    restoreAfterDetour(player, target);
+                    data.remove(INVENTORY_ORIGIN);
+                    return complete(player, target);
+                }
+                data.remove(INVENTORY_ORIGIN);
+            }
+            if (previous.equals(target) && !isBlocked(origin)) return TransitionResult.UNCHANGED;
             if (data.has(RECOVERY)) {
                 // Only the committed copy is trustworthy. Never save a partially restored player.
                 if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
@@ -467,6 +606,21 @@ public class InventoryIsolationService {
         } catch (Exception failure) {
             return failedTransition(player, source, target, failure);
         }
+    }
+
+    private void restoreAfterDetour(Player player, String target) {
+        // Neither group owns the items collected during a blocked crossing.
+        String key = "recovery/" + UUID.randomUUID();
+        Snapshot carried = snapshot(player, key, null);
+        Snapshot destination = prepare(player, target, carried);
+        write(carried.row(), true, destination.row().getId());
+
+        var notice = messages.key("worlds.inventory.carried_saved");
+        var name = Arg.string("player", player.getName());
+        var location = Arg.string("location", key);
+        plugin.getLogger().warn(WorldText.plain(messages, notice, name, location));
+        messages.send(player, notice, name, location);
+        applyOrRestore(player, destination, carried);
     }
 
     private TransitionResult transfer(Player player, String source, String target) {
@@ -488,7 +642,7 @@ public class InventoryIsolationService {
 
     private TransitionResult failedTransition(Player player, String source, String target, Exception failure) {
         var data = player.getPersistentDataContainer();
-        data.set(OWNER, PersistentDataType.STRING, source);
+        if (!data.has(INVENTORY_ORIGIN)) data.set(OWNER, PersistentDataType.STRING, source);
         plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
                 Arg.string("player", player.getName()), Arg.string("source", source),
                 Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
