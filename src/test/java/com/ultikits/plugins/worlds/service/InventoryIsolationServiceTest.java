@@ -4,6 +4,7 @@ import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldInventory;
+import com.ultikits.plugins.worlds.listener.WorldListener;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.interfaces.Query;
 
@@ -18,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.World;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.bukkit.entity.Player;
@@ -1468,5 +1470,74 @@ class InventoryIsolationServiceTest {
             assertThat(warnings()).hasSize(1);
             assertThat(warnings().get(0)).contains("'WORLD'").contains("'world'").contains("world_isolation.shared_worlds");
         }
+    }
+
+    private void join(Player player, String name) throws Exception {
+        WorldListener listener = new WorldListener();
+        UltiWorldsTestHelper.setField(listener, "inventoryService", service);
+        World current = world(name);
+        when(player.getWorld()).thenReturn(current);
+        PlayerJoinEvent event = mock(PlayerJoinEvent.class);
+        when(event.getPlayer()).thenReturn(player);
+        listener.onPlayerJoin(event);
+    }
+
+    @Test
+    void offlineRegroup() throws Exception {
+        when(mockConfig.isSeparateInventory()).thenReturn(false);
+        when(mockConfig.isSeparateEnderChest()).thenReturn(false);
+        when(mockConfig.isSeparateExperience()).thenReturn(true);
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a,moved", "b"));
+        service.init();
+        Player first = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        join(first, "moved");
+        join(first, "moved");
+        verifyNoInteractions(mockDataOperator);
+
+        Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", first.getUniqueId());
+        first.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
+        var level = new java.util.concurrent.atomic.AtomicInteger(11);
+        when(returning.getLevel()).thenAnswer(call -> level.get());
+        doAnswer(call -> level.getAndSet(call.getArgument(0))).when(returning).setLevel(anyInt());
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("a", "b,moved"));
+        service.init();
+        WorldInventory target = WorldInventory.create(first.getUniqueId(), "group_1");
+        target.setExperienceLevel(22);
+        var query = mockQueryReturning(null);
+        when(query.first()).thenReturn(null, target, target, null);
+
+        join(returning, "moved");
+        service.onWorldChange(returning, world("moved"), world("hub"));
+
+        var writes = org.mockito.ArgumentCaptor.forClass(WorldInventory.class);
+        verify(mockDataOperator, atLeastOnce()).updateCounted(writes.capture());
+        assertThat(writes.getAllValues()).extracting(WorldInventory::getWorldGroup)
+                .containsExactly("group_0", "group_1");
+        assertThat(writes.getAllValues().getFirst().getExperienceLevel()).isEqualTo(11);
+        assertThat(writes.getAllValues().getLast().getExperienceLevel()).isEqualTo(22);
+    }
+
+    @Test
+    void failedRegroupKeepsTheLastSuccessfulGroupAcrossRejoin() throws Exception {
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        join(player, "hub");
+        mockQueryReturning(null);
+        service.onWorldChange(player, world("hub"), world("moved"));
+        clearInvocations(mockDataOperator);
+
+        when(mockConfig.getSharedWorldGroups()).thenReturn(List.of("moved,b"));
+        service.init();
+        service.saveInventory(player, "moved");
+        verifyNoInteractions(mockDataOperator);
+        when(mockDataOperator.query()).thenThrow(new IllegalStateException("offline"));
+        join(player, "moved");
+        verify(player).sendMessage(any(net.kyori.adventure.text.Component.class));
+
+        Player returning = UltiWorldsTestHelper.createMockPlayer("TestPlayer", player.getUniqueId());
+        player.getPersistentDataContainer().copyTo(returning.getPersistentDataContainer(), true);
+        join(returning, "moved");
+        service.saveInventory(returning, "moved");
+        verify(mockDataOperator, times(1)).query();
+        verify(mockDataOperator, never()).updateCounted(any());
     }
 }
