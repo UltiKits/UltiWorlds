@@ -207,6 +207,7 @@ worlds.log.storage.reason.canonical_name_protected: "Paper 报告的是内置或
 worlds.log.storage.reason.unload_refused: "Paper 拒绝卸载世界"
 worlds.log.removed_key_check_failed: "无法检查 <file> 中已移除的配置键；模块将跳过这项检查继续运行。"
 worlds.log.inventory.save_failed: "保存 <player> 的背包失败"
+worlds.log.inventory.unknown_effect: "恢复 <player> 的背包时跳过了未知药水效果 <effect>"
 worlds.log.inventory.load_failed: "加载 <player> 的背包失败"
 worlds.removed_key_warning: "<file> 仍包含 '<key>'，当前版本的 UltiWorlds 已不再读取该键。<reason> 从文件中删除该键即可消除此警告。"
 worlds.removed_key_reason_gui_title: "从未有代码读取它：要自定义世界列表标题，请在本模块的 messages/zh.yml 覆盖文件中设置 worlds.gui.title。"
