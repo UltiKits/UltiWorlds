@@ -1869,6 +1869,7 @@ class InventoryIsolationServiceTest {
     private void join(Player player, String name) throws Exception {
         WorldListener listener = new WorldListener();
         UltiWorldsTestHelper.setField(listener, "inventoryService", service);
+        UltiWorldsTestHelper.setField(listener, "worldService", mock(WorldService.class));
         World current = world(name);
         when(player.getWorld()).thenReturn(current);
         PlayerJoinEvent event = mock(PlayerJoinEvent.class);

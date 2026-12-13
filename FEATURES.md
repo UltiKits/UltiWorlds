@@ -89,7 +89,7 @@ rather than an error:
    `@ConditionalOnConfig`, while the anchored search finds one of each.
 
 **Positive control:** the line-start form returns `@CmdExecutor` = 1, `@CmdMapping` = 21,
-`@EventListener` = 1 (class), `@EventHandler` = 10 (handler methods; 9 before `WorldListener#onThunderChange`, `UltiKits/UltiWorlds#24`; the attack-attempt handler of `UltiKits/UltiWorlds#23` is registered by `WorldListener#registerAttackAttemptHandler` under `@PostConstruct` and carries no `@EventHandler`), `@Scheduled` = 1,
+`@EventListener` = 1 (class), `@EventHandler` = 12 (handler methods; 9 before `WorldListener#onThunderChange`, `UltiKits/UltiWorlds#24`; the attack-attempt handler of `UltiKits/UltiWorlds#23` is registered by `WorldListener#registerAttackAttemptHandler` under `@PostConstruct` and carries no `@EventHandler`), `@Scheduled` = 1,
 `@ConditionalOnConfig` = 1, `@ConfigEntity` = 1 (class), `@ConfigEntry` = 19, `@Table` = 2
 (`WorldSettings`, `WorldInventory`). The count covers all 18 Java files under `src/main/java`.
 Each of `WorldCommand`'s 21 mappings has its own row below.
@@ -130,9 +130,9 @@ uses no `@CmdMapping`.
 
 ## Protection and World Rules
 
-`WorldListener` — one `@EventListener`-annotated class (confirmed: exactly 1), registering 9
-`@EventHandler` methods, each guarding one distinct mechanic — no bundling needed, unlike the
-per-action guard clusters in other modules' listeners.
+`WorldListener` — one `@EventListener`-annotated class (confirmed: exactly 1), registering 12
+`@EventHandler` methods. The join and world-load handlers and the timer reset on world change
+are covered by `ultiworlds.task.auto-unload-empty-worlds`.
 
 For `ultiworlds.world.change-effects`, a failed destination settings read leaves PvP unchanged.
 The listener still calls the registered inventory service with both worlds so it can track
@@ -170,7 +170,7 @@ The first check that finds an eligible world empty starts its timer. With checks
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
-| ultiworlds.task.auto-unload-empty-worlds | Every `auto_unload.check_interval` seconds (default 60), when `auto_unload.enabled`, unload worlds with `WorldSettings#autoUnload` enabled after at least `auto_unload.unload_after` seconds empty. Always skip `default_world` and entries in `protected_worlds`, ignoring case | scheduled | the framework's config-bound `@Scheduled` on the check itself, bound to `auto_unload.check_interval` for both its period and its first delay, so the first check comes one interval after load; `/ul reload` applies a changed value keeping the task's place in its cycle, and refuses an out-of-range value, keeping the running interval and reporting the reload as partial (`UltiKits/UltiWorlds#38`: the check ran every 60 seconds whatever the key said; a one-second counting tick applied the key until this module declared `api-version: 630`) | n/a | n/a | internal | brief | WorldService#checkAutoUnloadEmptyWorlds |
+| ultiworlds.task.auto-unload-empty-worlds | Every `auto_unload.check_interval` seconds (default 60), when `auto_unload.enabled`, unload worlds with `WorldSettings#autoUnload` enabled after at least `auto_unload.unload_after` seconds empty. Always skip `default_world` and entries in `protected_worlds`, ignoring case. A world change clears both worlds’ timers, including when a login redirects the player immediately. Joining or loading a world also clears its timer even between checks. Timing resumes at the next check that finds it empty (#96) | scheduled | the framework's config-bound `@Scheduled` on the check itself, bound to `auto_unload.check_interval` for both its period and its first delay, so the first check comes one interval after load; `/ul reload` applies a changed value keeping the task's place in its cycle, and refuses an out-of-range value, keeping the running interval and reporting the reload as partial (`UltiKits/UltiWorlds#38`: the check ran every 60 seconds whatever the key said; a one-second counting tick applied the key until this module declared `api-version: 630`) | n/a | n/a | internal | brief | WorldService#checkAutoUnloadEmptyWorlds |
 
 ## Lifecycle Hooks
 
