@@ -185,7 +185,7 @@ public class WorldService {
             WorldSettings settings = getOrCreateSettings(worldName);
 
             // Skip if world should not auto-unload
-            if (!settings.isAutoUnload() || isInProtectedWorlds(worldName)) {
+            if (!settings.isAutoUnload() || isDeleteProtected(worldName)) {
                 resetEmptyWorldTimer(worldName);
                 continue;
             }
@@ -195,7 +195,7 @@ public class WorldService {
                 Long emptyStart = emptyWorldTimers.get(worldName);
                 if (emptyStart == null) {
                     emptyWorldTimers.put(worldName, now);
-                } else if (now - emptyStart > unloadAfter * 1000L) {
+                } else if (now - emptyStart >= unloadAfter * 1000L) {
                     // World has been empty long enough, unload it
                     plugin.getLogger().info(
                         WorldText.plain(messages, messages.key("worlds.log.auto_unload"), Arg.string("world", worldName))
@@ -998,7 +998,7 @@ public class WorldService {
     }
 
     /**
-     * Whether {@code name} names a world this module refuses to delete: the configured
+     * Whether {@code name} names a world this module refuses to delete or auto-unload: the configured
      * {@code default_world}, or any entry of {@code protected_worlds}, whose own declared comment
      * reads "Worlds that cannot be auto-unloaded or deleted".
      *
@@ -1021,9 +1021,7 @@ public class WorldService {
     }
 
     /**
-     * Case-insensitive membership test against {@code protected_worlds}. Shared by
-     * {@link #isDeleteProtected(String)} and {@link #checkAutoUnloadEmptyWorlds()} so the two
-     * halves of that key's declared promise cannot drift apart again.
+     * Case-insensitive membership test against {@code protected_worlds}.
      */
     private boolean isInProtectedWorlds(String name) {
         List<String> protectedWorlds = config.getProtectedWorlds();

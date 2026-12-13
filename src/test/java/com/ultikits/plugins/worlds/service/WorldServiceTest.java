@@ -1532,11 +1532,39 @@ class WorldServiceTest {
         }
 
         @Test
-        @DisplayName("checkAutoUnloadEmptyWorlds should unload world after timeout expires")
-        void checkAutoUnloadUnloadsAfterTimeout() throws Exception {
+        void keepsDefaultWorldAfterTimeout() throws Exception {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
                 when(mockConfig.isAutoUnloadEmptyWorlds()).thenReturn(true);
-                when(mockConfig.getEmptyWorldUnloadAfter()).thenReturn(0); // 0 seconds = immediate
+                when(mockConfig.getEmptyWorldUnloadAfter()).thenReturn(60);
+                when(mockConfig.getProtectedWorlds()).thenReturn(Collections.emptyList());
+                when(mockConfig.getDefaultWorld()).thenReturn("LOBBY");
+
+                World lobby = mock(World.class);
+                when(lobby.getName()).thenReturn("lobby");
+                bukkit.when(Bukkit::getWorlds).thenReturn(Collections.singletonList(lobby));
+                bukkit.when(() -> Bukkit.getWorld("lobby")).thenReturn(lobby);
+                WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("lobby");
+                settings.setAutoUnload(true);
+                mockQueryReturning(settings);
+
+                Map<String, Long> timers = new HashMap<>();
+                timers.put("lobby", System.currentTimeMillis() - 61_000L);
+                UltiWorldsTestHelper.setField(worldService, "emptyWorldTimers", timers);
+                worldService.checkAutoUnloadEmptyWorlds();
+
+                bukkit.verify(() -> Bukkit.unloadWorld(lobby, true), never());
+                assertThat(timers).doesNotContainKey("lobby");
+            }
+        }
+
+        @Test
+        @DisplayName("Unload an empty world at exactly 120 seconds")
+        void unloadsAtExactTimeout() throws Exception {
+            var now = new java.util.concurrent.atomic.AtomicLong();
+            UltiWorldsTestHelper.setField(worldService, "clock", (java.util.function.LongSupplier) now::get);
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+                when(mockConfig.isAutoUnloadEmptyWorlds()).thenReturn(true);
+                when(mockConfig.getEmptyWorldUnloadAfter()).thenReturn(120);
                 when(mockConfig.getProtectedWorlds()).thenReturn(Collections.emptyList());
                 when(mockConfig.getDefaultWorld()).thenReturn("world");
 
@@ -1560,11 +1588,11 @@ class WorldServiceTest {
                 // First call: start timer
                 worldService.checkAutoUnloadEmptyWorlds();
 
-                // Small wait to ensure timeout of 0 seconds is exceeded
-                Thread.sleep(5);
+                now.set(60_000L);
+                worldService.checkAutoUnloadEmptyWorlds();
+                bukkit.verify(() -> Bukkit.unloadWorld(emptyWorld, true), never());
 
-                // Second call: timer expired, should unload. The console line follows the
-                // server's language: answered from the real zh catalogue.
+                now.set(120_000L);
                 UltiWorldsTestHelper.useLanguage("zh");
                 worldService.checkAutoUnloadEmptyWorlds();
 

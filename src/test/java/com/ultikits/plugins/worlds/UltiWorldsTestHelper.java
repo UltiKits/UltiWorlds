@@ -160,6 +160,8 @@ public final class UltiWorldsTestHelper {
      */
     public static Player createMockPlayer(String name, UUID uuid) {
         Player player = mock(Player.class);
+        lenient().when(player.getPersistentDataContainer()).thenReturn(
+                new org.mockbukkit.mockbukkit.persistence.PersistentDataContainerMock());
         lenient().doAnswer(invocation -> {
             Consumer<Audience> recipient = invocation.getArgument(0);
             recipient.accept(player);

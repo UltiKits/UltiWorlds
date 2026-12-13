@@ -4,7 +4,7 @@
 # is absent -- it exists here purely as a readable reference for server administrators, not
 # because the framework's @ConfigEntity binding requires a packaged default.
 
-# Default world name
+# The default world is always protected from automatic unloading, even when omitted from protected_worlds.
 default_world: world
 
 # Worlds that cannot be auto-unloaded or deleted
@@ -53,6 +53,8 @@ world_isolation:
   separate_hunger: false
   # Separate potion effects per world
   separate_effects: false
-  # Worlds that share inventory (comma separated groups)
+  # First isolation start converts legacy entries to group_0=world,world_nether,...
+  # Keep IDs with their groups. Never reuse retired IDs or reset the migration flag.
+  shared_world_ids_migrated: false
   shared_worlds:
     - "world,world_nether,world_the_end"
