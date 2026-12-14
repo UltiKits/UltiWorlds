@@ -69,7 +69,7 @@ public class WorldService {
     private final Map<UUID, Long> tpCooldowns = new ConcurrentHashMap<>();
 
     /**
-     * The time source of the teleport cooldown, in milliseconds. A field so a test can hold time
+     * Time source for teleport cooldowns and empty worlds, in milliseconds. A field so a test can hold time
      * still: a cooldown boundary read off the real clock depends on whether it ticks between two
      * calls (UltiKits/UltiWorlds#30).
      */
@@ -177,7 +177,7 @@ public class WorldService {
             return;
         }
 
-        long now = System.currentTimeMillis();
+        long now = clock.getAsLong();
         int unloadAfter = config.getEmptyWorldUnloadAfter(); // in seconds
 
         for (World world : Bukkit.getWorlds()) {
@@ -185,8 +185,8 @@ public class WorldService {
             WorldSettings settings = getOrCreateSettings(worldName);
 
             // Skip if world should not auto-unload
-            if (!settings.isAutoUnload() || isInProtectedWorlds(worldName)) {
-                emptyWorldTimers.remove(worldName);
+            if (!settings.isAutoUnload() || isDeleteProtected(worldName)) {
+                resetEmptyWorldTimer(worldName);
                 continue;
             }
 
@@ -195,21 +195,26 @@ public class WorldService {
                 Long emptyStart = emptyWorldTimers.get(worldName);
                 if (emptyStart == null) {
                     emptyWorldTimers.put(worldName, now);
-                } else if (now - emptyStart > unloadAfter * 1000L) {
+                } else if (now - emptyStart >= unloadAfter * 1000L) {
                     // World has been empty long enough, unload it
                     plugin.getLogger().info(
                         WorldText.plain(messages, messages.key("worlds.log.auto_unload"), Arg.string("world", worldName))
                     );
                     unloadWorld(worldName, true);
-                    emptyWorldTimers.remove(worldName);
+                    resetEmptyWorldTimer(worldName);
                 }
             } else {
                 // World has players, reset timer
-                emptyWorldTimers.remove(worldName);
+                resetEmptyWorldTimer(worldName);
             }
         }
     }
     
+    /** Start a fresh empty period at the next check after a visit or world load. */
+    public void resetEmptyWorldTimer(String worldName) {
+        emptyWorldTimers.remove(worldName);
+    }
+
     /**
      * Get or create world settings.
      */
@@ -993,7 +998,7 @@ public class WorldService {
     }
 
     /**
-     * Whether {@code name} names a world this module refuses to delete: the configured
+     * Whether {@code name} names a world this module refuses to delete or auto-unload: the configured
      * {@code default_world}, or any entry of {@code protected_worlds}, whose own declared comment
      * reads "Worlds that cannot be auto-unloaded or deleted".
      *
@@ -1016,9 +1021,7 @@ public class WorldService {
     }
 
     /**
-     * Case-insensitive membership test against {@code protected_worlds}. Shared by
-     * {@link #isDeleteProtected(String)} and {@link #checkAutoUnloadEmptyWorlds()} so the two
-     * halves of that key's declared promise cannot drift apart again.
+     * Case-insensitive membership test against {@code protected_worlds}.
      */
     private boolean isInProtectedWorlds(String name) {
         List<String> protectedWorlds = config.getProtectedWorlds();
