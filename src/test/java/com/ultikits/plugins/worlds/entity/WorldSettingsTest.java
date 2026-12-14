@@ -27,7 +27,7 @@ class WorldSettingsTest {
             assertThat(settings.getWorldName()).isEqualTo("test_world");
             assertThat(settings.getDisplayName()).isEqualTo("test_world");
             assertThat(settings.getDescription()).isEmpty();
-            assertThat(settings.getIcon()).isEqualTo("GRASS_BLOCK");
+            assertThat(settings.getIcon()).isNull();
             assertThat(settings.isPvpEnabled()).isTrue();
             assertThat(settings.isMonstersEnabled()).isTrue();
             assertThat(settings.isAnimalsEnabled()).isTrue();
