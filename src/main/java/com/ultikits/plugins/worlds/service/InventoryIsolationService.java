@@ -56,6 +56,9 @@ public class InventoryIsolationService {
     @Autowired
     private WorldConfig config;
 
+    @Autowired
+    private WorldService worldService;
+
     private DataOperator<WorldInventory> dataOperator;
     
     // Cache world groups for fast lookup, keyed by the world name folded to lower case
@@ -194,6 +197,8 @@ public class InventoryIsolationService {
     // A failed crossing takes precedence over the last successful group.
     private static final NamespacedKey OWNER = new NamespacedKey("ultiworlds", "inventory_owner");
 
+    private static final String RECOVERY_PREFIX = "recovery/";
+
     // Kept until the recovery succeeds, so a retry updates the copy an unconfirmed commit may have stored.
     private static final NamespacedKey RECOVERY_KEY = new NamespacedKey("ultiworlds", "inventory_recovery_key");
 
@@ -241,7 +246,8 @@ public class InventoryIsolationService {
         }
     }
 
-    // Older versions move the live group without the part owners. The owners only count while both agree.
+    // Builds between 3.0.0 and the part owners move the live group without them, so the owners only count while both
+    // agree. 3.0.0 itself writes no player data, and a rollback to it cannot be detected.
     private static final NamespacedKey OWNERS_GROUP = new NamespacedKey("ultiworlds", "inventory_owners_group");
 
     private Set<Part> enabledParts() {
@@ -274,6 +280,59 @@ public class InventoryIsolationService {
         data.set(LIVE_GROUP, PersistentDataType.STRING, group);
         data.set(OWNERS_GROUP, PersistentDataType.STRING, group);
         for (Part part : loaded) data.set(part.owner, PersistentDataType.STRING, group);
+    }
+
+    // The live contents belong to the group unless an earlier record says otherwise.
+    private void recordOwners(Player player, String group) {
+        recordGroup(player, group, Set.of());
+        var data = player.getPersistentDataContainer();
+        for (Part part : enabledParts()) {
+            if (!data.has(part.owner)) data.set(part.owner, PersistentDataType.STRING, group);
+        }
+    }
+
+    // A deleted world, or a changed shared_worlds list, can leave a group that no player can enter again.
+    private boolean reachable(String owner) {
+        if (owner.startsWith(GROUP_KEY)) {
+            String group = owner.substring(GROUP_KEY.length());
+            return worldGroupCache.entrySet().stream().anyMatch(world -> group.equals(world.getValue())
+                    && worldService.availableWorld(world.getKey()) != null);
+        }
+        String name = owner.startsWith(WORLD_KEY) ? owner.substring(WORLD_KEY.length()) : owner;
+        return !isBlocked(name) && owner.equals(inventoryKey(name)) && name.equals(worldService.availableWorld(name));
+    }
+
+    private static String recoveryKey(Player player) {
+        var data = player.getPersistentDataContainer();
+        String key = data.get(RECOVERY_KEY, PersistentDataType.STRING);
+        if (key == null) {
+            key = RECOVERY_PREFIX + UUID.randomUUID();
+            data.set(RECOVERY_KEY, PersistentDataType.STRING, key);
+        }
+        return key;
+    }
+
+    private void announceRecovery(Player player, String key) {
+        var notice = messages.key("worlds.inventory.carried_saved");
+        var name = Arg.string("player", player.getName());
+        var location = Arg.string("location", key);
+        plugin.getLogger().warn(WorldText.plain(messages, notice, name, location));
+        messages.send(player, notice, name, location);
+    }
+
+    // The copy is final: the player no longer holds its contents, so nothing may overwrite it.
+    private void finishRecovery(Player player, List<Change> changes) {
+        for (Change change : changes) {
+            String key = change.row().getWorldGroup();
+            if (!key.startsWith(RECOVERY_PREFIX)) continue;
+            player.getPersistentDataContainer().remove(RECOVERY_KEY);
+            try {
+                announceRecovery(player, key);
+            } catch (RuntimeException failure) {
+                // The swap is already done. Reporting it as failed would give these contents to the wrong group.
+                plugin.getLogger().error("Could not announce " + key + " of " + player.getName(), failure);
+            }
+        }
     }
 
     private String liveOwner(Player player, String key) {
@@ -369,7 +428,7 @@ public class InventoryIsolationService {
     }
 
     /**
-     * The live contents go to the groups that own them. The row of the group being left always gets written, but
+     * The live contents go to the groups that own them, or to a recovery copy if nobody can enter that group. The row of the group being left always gets written, but
      * keeps the parts that belong elsewhere.
      */
     private List<Change> changes(Player player, String source, WorldInventory stored, Snapshot live,
@@ -377,9 +436,11 @@ public class InventoryIsolationService {
         Map<String, Change> changes = new LinkedHashMap<>();
         changes.put(source, new Change(copyOrCreate(player, source, stored), stored));
         for (Part part : live.parts()) {
-            Change change = changes.computeIfAbsent(partOwner(player, part, source), owner -> {
-                WorldInventory previous = destination != null && owner.equals(destination.getWorldGroup())
-                        ? destination : find(player.getUniqueId(), owner);
+            String recorded = partOwner(player, part, source);
+            boolean entering = destination != null && recorded.equals(destination.getWorldGroup());
+            String saved = entering || recorded.equals(source) || reachable(recorded) ? recorded : recoveryKey(player);
+            Change change = changes.computeIfAbsent(saved, owner -> {
+                WorldInventory previous = entering ? destination : find(player.getUniqueId(), owner);
                 if (previous != null && previous.getId() == null) previous = null;
                 return new Change(copyOrCreate(player, owner, previous), previous);
             });
@@ -701,10 +762,7 @@ public class InventoryIsolationService {
         String owner = liveOwner(player, target);
         String source = legacyOwner(data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, owner));
         if (source.equals(owner)) {
-            recordGroup(player, owner, Set.of());
-            for (Part part : enabledParts()) {
-                if (!data.has(part.owner)) data.set(part.owner, PersistentDataType.STRING, owner);
-            }
+            recordOwners(player, owner);
         } else {
             try {
                 transfer(player, source, target);
@@ -776,22 +834,14 @@ public class InventoryIsolationService {
     private void restoreAfterDetour(Player player, String target) {
         // Neither group owns the items collected during a blocked crossing.
         var data = player.getPersistentDataContainer();
-        String key = data.get(RECOVERY_KEY, PersistentDataType.STRING);
-        if (key == null) {
-            key = "recovery/" + UUID.randomUUID();
-            data.set(RECOVERY_KEY, PersistentDataType.STRING, key);
-        }
+        String key = recoveryKey(player);
         WorldInventory stored = lookup(player.getUniqueId(), key);
         Set<Part> parts = enabledParts();
         Snapshot carried = snapshot(player, key, stored, parts);
         Snapshot destination = prepare(player, target, carried, parts, false);
         write(List.of(new Change(carried.row(), stored)), destination.row().getId());
 
-        var notice = messages.key("worlds.inventory.carried_saved");
-        var name = Arg.string("player", player.getName());
-        var location = Arg.string("location", key);
-        plugin.getLogger().warn(WorldText.plain(messages, notice, name, location));
-        messages.send(player, notice, name, location);
+        announceRecovery(player, key);
         try {
             applyOrRestore(player, destination, carried);
         } catch (RestoreFailure failure) {
@@ -810,6 +860,8 @@ public class InventoryIsolationService {
         loaded.removeIf(part -> partOwner(player, part, source).equals(target));
         Snapshot destination = prepare(player, target, live, loaded, false);
         List<Change> changes = changes(player, source, stored, live, destination.row());
+        // The commit may go through without a confirmation, so the owners must be known before it.
+        recordOwners(player, source);
         write(changes, destination.row().getId());
         try {
             applyOrRestore(player, destination, live);
@@ -820,11 +872,13 @@ public class InventoryIsolationService {
                 if (parts.contains(part)) data.set(part.owner, PersistentDataType.STRING, Part.SAVED);
                 else if (Part.SAVED.equals(data.get(part.owner, PersistentDataType.STRING))) data.remove(part.owner);
             }
+            finishRecovery(player, changes);
             throw failure;
         } catch (RuntimeException failure) {
             rollback(changes, failure);
             throw failure;
         }
+        finishRecovery(player, changes);
         return complete(player, target, parts);
     }
 
