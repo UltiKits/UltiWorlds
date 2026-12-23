@@ -58,6 +58,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (UltiKits/UltiWorlds#132)
 - 首次保存超时、之后才写入完成时，同一玩家的同一组可能留下两行数据。现在新行的 ID 由玩家和组推出，数据库会拒绝第二行。
   已有的行保留原 ID，不需要迁移。共享数据库的服务器全部更新后，这项保护才完整。
+- When `config/worlds.yml` could be read but not written, the first isolation start logged that it could not read
+  `world_isolation.shared_worlds`. The message now names both causes and asks to check the write permission.
+- `config/worlds.yml` 能读取但无法写入时，首次启用背包隔离的日志会误报无法读取 `world_isolation.shared_worlds`。
+  现在提示会同时说明读取和写入两种原因，并提醒检查写入权限。
 
 ## [3.0.0] - 2026-12-07
 

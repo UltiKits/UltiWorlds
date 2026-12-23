@@ -324,7 +324,7 @@ class InventoryIsolationServiceTest {
 
         service.loadInventory(mock(Player.class), "world");
         verifyNoInteractions(mockDataOperator);
-        verify(UltiWorldsTestHelper.getMockLogger()).error(contains("shared_worlds"));
+        verify(UltiWorldsTestHelper.getMockLogger()).error(contains("could not be read or updated"));
     }
 
     @AfterEach

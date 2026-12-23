@@ -180,6 +180,8 @@ world_isolation:
   升级前已经存在的同名重复行不会自动合并或删除，模块仍读取存储返回的第一行；备份数据库并人工核对这些记录，不要假定升级会修复它们。
   共享数据库的服务器应全部升级后再并发初始化此前没有设置行的世界；旧版本仍可能用随机 ID 插入重复行。
   该保证针对完全相同的世界名，不合并仅大小写不同的名称，也不提供多进程共享 JSON 目录的协调（#57）。
+- **归还恢复副本中的物品前，先和原世界的存档比对。** 恢复副本（`recovery/<UUID>`）保存玩家当时携带的全部物品，包括从原世界带来的，
+  原世界的存档里可能也有同样的物品。只归还原世界存档中没有的部分，整份归还会让物品变多。
 - **隔离背包中已有的重复行不会自动合并。** 新行使用由玩家和组推出的稳定 ID，已有的行保留原 ID。如果同一玩家的同一组以前已留下两行，
   模块仍读取存储返回的第一行；请先备份数据库，再人工核对（#132）。
 
@@ -274,6 +276,7 @@ world_isolation:
 - **A migrated world without a location record cannot be retried automatically.** If the log reports neither a verified record nor a legacy sibling save, stop the server and keep both the current save and your pre-upgrade backup. Restore the complete pre-upgrade world container and corresponding module data into a separate test copy. Resolve the first failure there, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves) and verify the UUID and terrain. Do not mix an old sibling folder into the migrated container or use `/world create` or `/world delete` as a repair.
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
 - Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. Removing an already loaded world does not traverse its directory.
+- A recovery copy (`recovery/<UUID>`) holds everything the player carried, including items brought from the world they came from. The saved row of that world can hold the same items. Compare the two before returning anything, and give back only what that row does not hold.
 - Duplicate rows already stored for one player and inventory group are not merged. New rows use a stable ID derived from the player and group, and existing rows keep theirs. If a duplicate exists, the module still reads the first row the storage returns; back up the database and compare the rows by hand (#132).
 - Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 - With `world_isolation.separate_effects` enabled, this build reads older records and writes six fields per potion effect. When older builds that accept at most five fields read these records, the entire inventory swap fails. Back up the isolated inventory database before upgrading and upgrade all servers sharing it before resuming play. For rollback, restore the pre-upgrade backup. This discards inventory changes made since the backup.

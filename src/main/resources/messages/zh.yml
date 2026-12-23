@@ -163,7 +163,7 @@ worlds.log.default_world_unknown: "config/worlds.yml 将 default_world 设为 '<
 worlds.log.load_on_start_failed: "config/worlds.yml 的 load_worlds_on_start 中列出了 '<world>'，但无法加载这个名字的世界，因此已跳过。请更正或删除该项。"
 worlds.log.settings_row_case_mismatch: "world_settings 中有一行名为 '<row>'，它只有在忽略大小写时才与已加载的世界 '<world>' 同名。设置一律按世界自己的名字 '<world>' 读写，两行不会被合并。查找 '<world>' 是否仍会读到 '<row>' 这一行取决于存储：SQLite 和 JSON 不会，MySQL 可能会，因为它的默认排序规则比较名字时忽略大小写。没有做任何改动。请用 /world info <world> 查看设置，需要保留的用 /world set <world> ... 重新设置；若要删除旧行，请按它的 id 删除，不要按名字删除。"
 worlds.log.invalid_shared_group: "无法确定 world_isolation.shared_worlds 中 '<entry>' 的唯一 group_N 标识。已停用这些世界的背包切换。请恢复原标识并重启服务器。"
-worlds.log.group_mapping_unavailable: "无法读取 world_isolation.shared_worlds。已停用背包切换。请恢复配置并重启服务器。"
+worlds.log.group_mapping_unavailable: "无法使用 world_isolation.shared_worlds：config/worlds.yml 无法读取或写入，或者该列表缺失、无效。已停用背包切换。请检查该文件及其写入权限，然后重启服务器。"
 worlds.log.group_migration_failed: "无法保存 world_isolation.shared_worlds 的组标识。已停用未转换组的背包切换。请检查 worlds.yml 并重启服务器。"
 worlds.log.shared_world_duplicate: "config/worlds.yml 的 world_isolation.shared_worlds 中列出了世界 '<entry>'，但 '<first>' 已在其中列出，而世界名匹配时不区分大小写。'<entry>' 被忽略：该世界仍属于 '<first>' 所在的组。删除其中一项即可不再提示。"
 worlds.log.delete.refused_protected: "拒绝将世界 <world> 移出 UltiWorlds 管理：它是配置的 default_world，或列在 protected_worlds 中。"
