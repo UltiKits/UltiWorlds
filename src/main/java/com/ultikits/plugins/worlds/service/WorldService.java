@@ -154,7 +154,7 @@ public class WorldService {
     /**
      * Auto-unload empty worlds: when {@code auto_unload.enabled} is true right now, unloads every
      * non-protected, {@code autoUnload}-eligible world that has been empty for
-     * {@code auto_unload.unload_after} seconds; otherwise does nothing.
+     * {@code auto_unload.unload_after} seconds; otherwise only clears the empty timers.
      * <p>
      * Timing is bound to {@code auto_unload.check_interval} (seconds) through the framework's
      * config-bound {@code @Scheduled}; the default lives only in {@link WorldConfig}. The same key is
@@ -174,6 +174,8 @@ public class WorldService {
     @Scheduled(config = WorldConfig.class, periodKey = "auto_unload.check_interval", delayKey = "auto_unload.check_interval")
     public void checkAutoUnloadEmptyWorlds() {
         if (!config.isAutoUnloadEmptyWorlds()) {
+            // Time spent switched off is not empty time (UltiKits/UltiWorlds#135).
+            emptyWorldTimers.clear();
             return;
         }
 

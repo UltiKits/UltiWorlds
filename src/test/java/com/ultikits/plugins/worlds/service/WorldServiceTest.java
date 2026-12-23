@@ -1421,6 +1421,38 @@ class WorldServiceTest {
         }
 
         @Test
+        void timeSpentSwitchedOffIsNotEmptyTime() throws Exception {
+            AtomicLong seconds = new AtomicLong();
+            UltiWorldsTestHelper.setField(worldService, "clock", (LongSupplier) () -> seconds.get() * 1000L);
+            when(mockConfig.isAutoUnloadEmptyWorlds()).thenReturn(true);
+            when(mockConfig.getEmptyWorldUnloadAfter()).thenReturn(300);
+            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("custom");
+            settings.setAutoUnload(true);
+            mockQueryReturning(settings);
+            World world = mock(World.class);
+            when(world.getName()).thenReturn("custom");
+            when(world.getPlayers()).thenReturn(List.of());
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+                bukkit.when(Bukkit::getWorlds).thenReturn(List.of(world));
+                bukkit.when(() -> Bukkit.getWorld("custom")).thenReturn(world);
+                worldService.checkAutoUnloadEmptyWorlds();
+                when(mockConfig.isAutoUnloadEmptyWorlds()).thenReturn(false);
+                seconds.set(60);
+                worldService.checkAutoUnloadEmptyWorlds();
+
+                when(mockConfig.isAutoUnloadEmptyWorlds()).thenReturn(true);
+                for (long check : new long[]{600, 899}) {
+                    seconds.set(check);
+                    worldService.checkAutoUnloadEmptyWorlds();
+                    bukkit.verify(() -> Bukkit.unloadWorld(world, true), never());
+                }
+                seconds.set(900);
+                worldService.checkAutoUnloadEmptyWorlds();
+                bukkit.verify(() -> Bukkit.unloadWorld(world, true));
+            }
+        }
+
+        @Test
         @DisplayName("checkAutoUnloadEmptyWorlds should return early when disabled")
         void checkAutoUnloadDisabled() {
             when(mockConfig.isAutoUnloadEmptyWorlds()).thenReturn(false);
