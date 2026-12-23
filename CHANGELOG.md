@@ -7,12 +7,44 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [4.0.0] - 2026-12-24
 
+### Upgrade notes
+
+- Update UltiTools-API to 7.8.0 before replacing the module JAR.
+- 请先把 UltiTools-API 更新到 7.8.0，再替换模块 JAR。
+- If you use inventory isolation, first stop every server that shares its database and back up three things together: the
+  database, the player data (`playerdata`) and `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml`. Update all of
+  those servers before anyone plays.
+- 如果启用了背包隔离，请先停止共用其数据库的全部服务器，并同时备份三样东西：数据库、玩家数据（`playerdata`）和
+  `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml`。这些服务器全部更新后再开放游玩。
+- **Once 4.0.0 has started with isolation on, changing only the JAR back to 3.0.0 is not safe.** Restore all three backups;
+  inventory changes made since then are lost. With the new `worlds.yml`, 3.0.0 takes the first world of each group out of
+  the group. It also cannot switch inventories that 4.0.0 saved with `separate_effects` on.
+- **启用隔离的 4.0.0 启动过之后，不能只把 JAR 换回 3.0.0。** 请把上述三份备份一起还原，备份之后的背包变化会丢失。
+  使用新的 `worlds.yml` 时，3.0.0 会把每组的第一个世界排除在该组之外；开启 `separate_effects` 后由 4.0.0 保存的背包，3.0.0 也无法切换。
+- The first start with isolation on writes an ID before each entry of `shared_worlds`, for example
+  `group_0=world,world_nether`, and sets `shared_world_ids_migrated: true`. Keep each ID with its group, give a new group
+  an ID that was never used, and do not reset the flag. Entries without a valid, unique ID do not switch inventories.
+- 首次启用隔离启动时，`shared_worlds` 的每一项前面会写入标识，例如 `group_0=world,world_nether`，并把
+  `shared_world_ids_migrated` 设为 `true`。请让标识始终跟着原来的组，新增的组使用从未用过的标识，不要重置该开关。
+  标识缺失、无效或重复的组不会切换背包。
+
 ### Changed
 
 - **Requires UltiTools-API 7.8.0 or later** (`api-version: 780`, previously `710`). An older framework refuses to load
   this module. Upgrade the framework before replacing this module's JAR.
 - **需要 UltiTools-API 7.8.0 或更高版本**（`api-version` 从 `710` 提高到 `780`）。更早的框架会拒绝加载本模块。请先升级框架，
   再替换本模块的 JAR。
+- Reordering the groups in `shared_worlds` no longer gives players another group's inventory, because each group now has
+  its own ID (UltiKits/UltiWorlds#94).
+- 每个组现在有自己的标识，调整 `shared_worlds` 的顺序不再让玩家拿到另一组的背包（UltiKits/UltiWorlds#94）。
+- A world whose name looks like a group ID, such as `group_0`, now has its own inventory. If it shared one with a group
+  before, the group keeps the contents and the world starts empty (UltiKits/UltiWorlds#112).
+- 名字与组标识相同的世界（例如 `group_0`）现在有独立的背包。如果以前与某个组共用，内容归该组，该世界从空背包开始
+  （UltiKits/UltiWorlds#112）。
+- The monster and animal settings of a world now cover every such creature, for example husks, cave spiders, donkeys and
+  mooshrooms. Creatures from commands, plugins, spawn eggs and buckets are not affected (UltiKits/UltiWorlds#95).
+- 世界的怪物和动物设置现在覆盖所有对应生物，例如尸壳、洞穴蜘蛛、驴和哞菇；由命令、插件、刷怪蛋和桶生成的不受影响
+  （UltiKits/UltiWorlds#95）。
 - UltiTools-API now refuses to write a YAML file when that would move a comment placed between list items. If
   `config/worlds.yml` has such a comment, the first isolation start cannot add the `group_N` IDs (switching stays off
   for the unconverted groups, with an error in the log), and `/world delete` can fail to remove the world's
@@ -35,39 +67,38 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- If an inventory cannot be saved or loaded during a world change, the player now keeps what they carry and is told.
+  Before, items could be lost or another group's saved inventory overwritten
+  (UltiKits/UltiWorlds#90, UltiKits/UltiWorlds#91).
+- 切换世界时背包无法保存或读取，玩家现在会保留身上的物品并收到提示；此前可能丢失物品，或覆盖另一组的存档
+  （UltiKits/UltiWorlds#90、UltiKits/UltiWorlds#91）。
+- Moving a world to another group while a player is offline no longer overwrites that group's saved inventory
+  (UltiKits/UltiWorlds#111).
+- 玩家离线期间把世界移到另一组，不再覆盖该组的存档（UltiKits/UltiWorlds#111）。
+- An error while reading a world's PvP setting no longer causes items to be saved to the wrong group
+  (UltiKits/UltiWorlds#98).
+- 读取世界的 PvP 设置出错时，不再导致物品存到错误的组（UltiKits/UltiWorlds#98）。
+- With `separate_effects` on, potion effects keep their icon setting when players change groups (UltiKits/UltiWorlds#93).
+- 开启 `separate_effects` 时，玩家换组后药水效果会保留图标设置（UltiKits/UltiWorlds#93）。
+- Automatic unloading no longer unloads the default world, unloads an empty world at the first check that reaches
+  `unload_after`, and starts counting again after any visit
+  (UltiKits/UltiWorlds#92, UltiKits/UltiWorlds#96, UltiKits/UltiWorlds#100).
+- 自动卸载不再卸载默认世界；空世界在达到 `unload_after` 后的第一次检查时卸载；有人来过就重新计时
+  （UltiKits/UltiWorlds#92、UltiKits/UltiWorlds#96、UltiKits/UltiWorlds#100）。
+- New Nether and End worlds show their own icon in the world list. Worlds already recorded keep theirs
+  (UltiKits/UltiWorlds#84).
+- 新的下界和末地世界在世界列表中显示对应的图标；已记录的世界保持原图标（UltiKits/UltiWorlds#84）。
 - After `auto_unload.enabled` was turned off and on again with `/ul reload`, the first check could unload an empty world
   at once, because the time spent with the option off counted as empty time. The empty time now starts
   again if the option was off for at least one `auto_unload.check_interval`. (UltiKits/UltiWorlds#135)
 - 用 `/ul reload` 关闭 `auto_unload.enabled` 再重新打开后，第一次检查就可能卸载空世界，因为关闭期间也算进了空置时间。
   现在只要关满一个 `auto_unload.check_interval`，空置时间就会重新计算。
-
-- With UltiTools-API 7.3.0 or later, the first start with `world_isolation.enabled: true` logged that the prepared
-  configuration "was not written to disk", and settings missing from `config/worlds.yml` were not added until the next
-  start. The group IDs are now written after the framework has written the file.
-- 在 UltiTools-API 7.3.0 及更高版本上，首次以 `world_isolation.enabled: true` 启动时，日志会提示准备好的配置
-  「was not written to disk」，`config/worlds.yml` 中缺少的设置要到下次启动才会补上。现在组标识会在框架写完该文件之后再写入。
-
-- After `separate_ender_chest` or `separate_inventory` was turned on for a server that already had saved groups, entering
-  one of those groups failed every time. A group whose contents were never saved now starts empty, and the contents the
-  player carries are saved for the group they leave. A partly missing inventory or unreadable data still stops the
-  switch. (UltiKits/UltiWorlds#130)
-- 已有背包存档的服务器后来才开启 `separate_ender_chest` 或 `separate_inventory` 时，进入这些组每次都会切换失败。
-  现在，从未保存过的内容从空开始，玩家身上的内容存到离开的那一组。背包数据只缺一部分或无法读取时，仍不切换。
-- When saving a recovery copy (`recovery/<UUID>`) ended without a confirmed result, for example after a database timeout,
-  each retry could leave another copy of the same items. Retries now update the same copy and report the same key.
-  (UltiKits/UltiWorlds#131)
-- 保存恢复副本（`recovery/<UUID>`）时如果没有得到确认结果（例如数据库超时），每次重试都可能多留一份相同物品的副本。
-  现在重试会更新同一份副本，提示的标识也不变。
 - A first save that timed out but completed later could leave two rows for the same player and group. New rows now get an
   ID derived from the player and group, so the database refuses the second one. Existing rows keep their IDs and need no
   migration. Servers sharing a database get this protection once all of them run this version.
   (UltiKits/UltiWorlds#132)
 - 首次保存超时、之后才写入完成时，同一玩家的同一组可能留下两行数据。现在新行的 ID 由玩家和组推出，数据库会拒绝第二行。
   已有的行保留原 ID，不需要迁移。共享数据库的服务器全部更新后，这项保护才完整。
-- When `config/worlds.yml` could be read but not written, the first isolation start logged that it could not read
-  `world_isolation.shared_worlds`. The message now names both causes and asks to check the write permission.
-- `config/worlds.yml` 能读取但无法写入时，首次启用背包隔离的日志会误报无法读取 `world_isolation.shared_worlds`。
-  现在提示会同时说明读取和写入两种原因，并提醒检查写入权限。
 - After a `separate_*` option was turned off and on again, players who had changed groups in between got a second copy of
   their items, and items saved for another group were overwritten. UltiWorlds now remembers, for each option, which group
   the contents a player carries belong to. On the next group change they are saved to that group. Changes made while the

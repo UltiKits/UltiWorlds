@@ -148,6 +148,11 @@ world_isolation:
   separate_health: false
   separate_hunger: false
   separate_effects: false
+  shared_world_ids_migrated: false   # 由模块自动设置，请勿修改 / Set by the module, do not change
+  # 首次启用隔离启动后，每组前面会写入标识，例如 "group_0=world,world_nether,world_the_end"。
+  # 标识要跟着原来的组；新增的组使用从未用过的标识。
+  # The first start with isolation on puts an ID before each group, as shown above. Keep each ID with
+  # its group and give a new group an ID that was never used.
   shared_worlds:
     - "world,world_nether,world_the_end"
 ```
@@ -188,7 +193,9 @@ world_isolation:
   如果玩家在选项关闭前没有用本版本进过服，物品仍可能重复或被覆盖，请先备份背包数据库（#133）。
   如果所属的组已经进不去（世界已删除，或分组已改掉），这些内容会存成恢复副本，并把恢复键告知玩家和控制台。
 - **回退到 3.0.0 玩过再升级，会覆盖某一组的存档。** 3.0.0 不更新玩家数据里的背包归属记录，再次升级后模块会按旧记录把玩家身上的内容
-  存进错误的组。升级前请同时备份背包数据库和玩家数据（`playerdata`），回退时两者一起恢复，不要只换 JAR（#133）。
+  存进错误的组。升级前请同时备份背包数据库、玩家数据（`playerdata`）和
+  `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml`，回退时三者一起恢复，不要只换 JAR（#133）。启用隔离的 4.0.0 会改写
+  `worlds.yml`，给每组加上 `group_0=` 这样的标识；3.0.0 读取改写后的文件时，会把每组的第一个世界排除在该组之外。
 - **隔离背包中已有的重复行不会自动合并。** 新行使用由玩家和组推出的稳定 ID，已有的行保留原 ID。如果同一玩家的同一组以前已留下两行，
   模块仍读取存储返回的第一行；请先备份数据库，再人工核对（#132）。
 
@@ -286,7 +293,7 @@ world_isolation:
 - Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. Removing an already loaded world does not traverse its directory.
 - A recovery copy (`recovery/<UUID>`) holds what the player carried. Any other row of that player in `ulti_world_inventory`, for any group or another recovery copy, can hold the same items. Compare all of them before returning anything, and give back only what no other row holds.
 - After a `separate_*` option is turned on again, players keep what they carry until they next change groups. It is then saved to the group it belonged to before the option was turned off. This needs a record made while the option is on: for players who have not joined with this version before the option is turned off, back up the inventory database first, because items can still be duplicated or overwritten (#133). If nobody can enter that group any more, because its world was deleted or the groups were changed, the contents become a recovery copy and the player and the console are given its key.
-- Rolling back to 3.0.0, playing, and upgrading again overwrites the saved inventory of a group. 3.0.0 does not update the ownership records in the player data, so after the second upgrade the module saves what the player carries to the wrong group. Back up both the inventory database and the player data (`playerdata`) before upgrading, and restore both when you roll back. Do not only swap the JAR (#133).
+- Rolling back to 3.0.0, playing, and upgrading again overwrites the saved inventory of a group. 3.0.0 does not update the ownership records in the player data, so after the second upgrade the module saves what the player carries to the wrong group. Before upgrading, back up the inventory database, the player data (`playerdata`) and `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml` together, and restore all three when you roll back. Do not only swap the JAR (#133). With isolation on, 4.0.0 rewrites `worlds.yml` and puts an ID such as `group_0=` before each group; with the rewritten file, 3.0.0 takes the first world of each group out of the group.
 - Duplicate rows already stored for one player and inventory group are not merged. New rows use a stable ID derived from the player and group, and existing rows keep theirs. If a duplicate exists, the module still reads the first row the storage returns; back up the database and compare the rows by hand (#132).
 - Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 - With `world_isolation.separate_effects` enabled, this build reads older records and writes six fields per potion effect. When older builds that accept at most five fields read these records, the entire inventory swap fails. Back up the isolated inventory database before upgrading and upgrade all servers sharing it before resuming play. For rollback, restore the pre-upgrade backup. This discards inventory changes made since the backup.
