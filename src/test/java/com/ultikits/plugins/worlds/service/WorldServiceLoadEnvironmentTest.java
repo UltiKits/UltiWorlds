@@ -82,6 +82,7 @@ class WorldServiceLoadEnvironmentTest {
             bukkit.when(() -> Bukkit.getWorld(NAME)).thenReturn(world);
             bukkit.when(() -> Bukkit.unloadWorld(world, true)).thenReturn(true);
             assertThat(beforeRestart.loadWorld(NAME)).isTrue();
+            beforeRestart.getOrCreateSettings(NAME);
             assertThat(beforeRestart.unloadWorld(NAME, true)).isTrue();
             assertThat(new WorldLocations(index).lookup("ARENA").environment()).isEqualTo(environment);
 
@@ -96,10 +97,18 @@ class WorldServiceLoadEnvironmentTest {
 
             WorldService afterRestart = service(database);
             assertThat(afterRestart.recordedWorldNames()).containsExactly(NAME);
+            assertThat(afterRestart.availableWorld("ARENA")).isEqualTo(NAME);
             assertThat(afterRestart.loadWorld("ARENA")).isTrue();
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)));
             assertThat(database.openAs(WorldSettings.class).getAll()).extracting(WorldSettings::getWorldName)
                     .containsExactly(NAME);
+
+            // What /world delete leaves behind: a verified save and its record, but no settings.
+            database.openAs(WorldSettings.class).query().where("world_name").eq(NAME).delete();
+            assertThat(afterRestart.recordedWorldNames()).containsExactly(NAME);
+            assertThat(afterRestart.availableWorld(NAME)).isNull();
+            bukkit.when(() -> Bukkit.getWorld("ARENA")).thenReturn(world);
+            assertThat(afterRestart.availableWorld("ARENA")).isEqualTo(NAME);
         }
     }
 

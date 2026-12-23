@@ -778,6 +778,22 @@ public class WorldService {
         }
     }
 
+    /**
+     * The server's spelling of a world players can still get into: a loaded one, or an unloaded one with a verified
+     * save and stored settings. {@code /world delete} keeps the location record but removes the settings.
+     *
+     * @return the name, or {@code null} when there is no such world
+     */
+    public String availableWorld(String name) {
+        World loaded = Bukkit.getWorld(name);
+        if (loaded != null) {
+            return loaded.getName();
+        }
+        return recordedWorldNames().stream()
+                .filter(recorded -> recorded.equalsIgnoreCase(name) && readStoredRow(recorded) != null)
+                .findFirst().orElse(null);
+    }
+
     private WorldLocations.Identity recordedWorld(String name) throws IOException {
         if (!isFilesystemSafeWorldName(name)) {
             return null;
