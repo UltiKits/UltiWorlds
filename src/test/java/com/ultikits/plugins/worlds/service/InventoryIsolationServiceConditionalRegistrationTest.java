@@ -137,7 +137,7 @@ abstract class IsolationConfigDriftFixture {
     }
 
     private boolean isServiceRegistered() {
-        return module.getContext().hasConstructedInstanceOfType(InventoryIsolationService.class);
+        return !module.getBeanRegistry().getBeansOfType(InventoryIsolationService.class).isEmpty();
     }
 
     private void setFlag(boolean flag) throws IOException {

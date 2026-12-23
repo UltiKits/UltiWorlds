@@ -19,16 +19,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The release metadata and minimum framework version for the module.
  * <ul>
- *   <li>{@code api-version: 710}: the module uses the 7.1.0 framework's text, UI and scheduling APIs.</li>
+ *   <li>{@code api-version: 780}: the module uses the 7.8.0 framework's text, UI and scheduling APIs.</li>
  *   <li>{@code identify-string}: the framework's update check and {@code /upm update} skip a module
  *       without one, and match a module by it; it must equal the catalogue's {@code identifyString},
  *       which {@code ultikits.json} carries.</li>
- *   <li>The README names UltiTools-API 7.1.0 as the minimum.</li>
+ *   <li>The README names UltiTools-API 7.8.0 as the minimum.</li>
  * </ul>
  * Files outside the classpath are found from the project directory Surefire reports
  * ({@code basedir}), not from whatever directory the runner started in.
  */
-@DisplayName("plugin.yml declares API 710 and the catalogue's identify-string; the README names 7.1.0")
+@DisplayName("plugin.yml declares API 780 and the catalogue's identify-string; the README names 7.8.0")
 class PluginMetadataTest {
 
     private static final Pattern IDENTIFY = Pattern.compile("\"identifyString\"\\s*:\\s*\"([^\"]*)\"");
@@ -53,11 +53,11 @@ class PluginMetadataTest {
     }
 
     @Test
-    @DisplayName("api-version is 710 and the catalogue source language is English")
-    void apiVersionIs710() throws Exception {
+    @DisplayName("api-version is 780 and the catalogue source language is English")
+    void apiVersionIs780() throws Exception {
         YamlConfiguration yml = shippedPluginYml();
         assertThat(yml.getString("name")).as("control: the shipped plugin.yml was read").isEqualTo("UltiWorlds");
-        assertThat(yml.getInt("api-version", -1)).isEqualTo(710);
+        assertThat(yml.getInt("api-version", -1)).isEqualTo(780);
         assertThat(yml.getString("source-language")).isEqualTo("en");
     }
 
@@ -72,12 +72,12 @@ class PluginMetadataTest {
     }
 
     @Test
-    @DisplayName("README names UltiTools-API 7.1.0 as the minimum, in its badge and in both languages")
+    @DisplayName("README names UltiTools-API 7.8.0 as the minimum, in its badge and in both languages")
     void readmeNamesTheMinimum() throws Exception {
         String readme = projectFile("README.md");
         assertThat(readme).as("control: the README was read").contains("UltiWorlds");
-        assertThat(readme).contains("UltiTools--API-7.1.0%2B");
-        assertThat(readme).contains("UltiTools-API 7.1.0 or later");
-        assertThat(readme).contains("UltiTools-API 7.1.0 或更高");
+        assertThat(readme).contains("UltiTools--API-7.8.0%2B");
+        assertThat(readme).contains("UltiTools-API 7.8.0 or later");
+        assertThat(readme).contains("UltiTools-API 7.8.0 或更高");
     }
 }

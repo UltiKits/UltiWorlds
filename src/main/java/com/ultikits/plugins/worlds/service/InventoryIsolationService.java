@@ -8,7 +8,6 @@ import com.ultikits.plugins.worlds.entity.WorldInventory;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
-import com.ultikits.ultitools.annotations.PostConstruct;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.interfaces.DataOperator;
 import com.ultikits.ultitools.utils.ItemStackUtils;
@@ -60,7 +59,7 @@ public class InventoryIsolationService {
     // Cache world groups for fast lookup, keyed by the world name folded to lower case
     private final Map<String, String> worldGroupCache = new ConcurrentHashMap<>();
     
-    @PostConstruct
+    /** Called from {@code UltiWorlds#registerSelf}, once the framework has written the configuration file. */
     public void init() {
         this.dataOperator = plugin.getDataOperator(WorldInventory.class);
         
