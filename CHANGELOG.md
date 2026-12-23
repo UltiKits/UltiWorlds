@@ -41,6 +41,28 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 在 UltiTools-API 7.3.0 及更高版本上，首次以 `world_isolation.enabled: true` 启动时，日志会提示准备好的配置
   「was not written to disk」，`config/worlds.yml` 中缺少的设置要到下次启动才会补上。现在组标识会在框架写完该文件之后再写入。
 
+- After `separate_ender_chest` or `separate_inventory` was turned on for a server that already had saved groups, entering
+  one of those groups failed every time. A group whose contents were never saved now starts empty, and the contents the
+  player carries are saved for the group they leave. A partly missing inventory or unreadable data still stops the
+  switch. (UltiKits/UltiWorlds#130)
+- 已有背包存档的服务器后来才开启 `separate_ender_chest` 或 `separate_inventory` 时，进入这些组每次都会切换失败。
+  现在，从未保存过的内容从空开始，玩家身上的内容存到离开的那一组。背包数据只缺一部分或无法读取时，仍不切换。
+- When saving a recovery copy (`recovery/<UUID>`) ended without a confirmed result, for example after a database timeout,
+  each retry could leave another copy of the same items. Retries now update the same copy and report the same key.
+  (UltiKits/UltiWorlds#131)
+- 保存恢复副本（`recovery/<UUID>`）时如果没有得到确认结果（例如数据库超时），每次重试都可能多留一份相同物品的副本。
+  现在重试会更新同一份副本，提示的标识也不变。
+- A first save that timed out but completed later could leave two rows for the same player and group. New rows now get an
+  ID derived from the player and group, so the database refuses the second one. Existing rows keep their IDs and need no
+  migration. Servers sharing a database get this protection once all of them run this version.
+  (UltiKits/UltiWorlds#132)
+- 首次保存超时、之后才写入完成时，同一玩家的同一组可能留下两行数据。现在新行的 ID 由玩家和组推出，数据库会拒绝第二行。
+  已有的行保留原 ID，不需要迁移。共享数据库的服务器全部更新后，这项保护才完整。
+- When `config/worlds.yml` could be read but not written, the first isolation start logged that it could not read
+  `world_isolation.shared_worlds`. The message now names both causes and asks to check the write permission.
+- `config/worlds.yml` 能读取但无法写入时，首次启用背包隔离的日志会误报无法读取 `world_isolation.shared_worlds`。
+  现在提示会同时说明读取和写入两种原因，并提醒检查写入权限。
+
 ## [3.0.0] - 2026-12-07
 
 - Migrates to UltiTools-API 7.1.0 (`api-version: 710`) on Paper 26.3 and Java 25. Copy custom `lang/` values to

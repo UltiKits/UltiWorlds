@@ -22,6 +22,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -192,6 +193,9 @@ public class InventoryIsolationService {
     // A failed crossing takes precedence over the last successful group.
     private static final NamespacedKey OWNER = new NamespacedKey("ultiworlds", "inventory_owner");
 
+    // Kept until the recovery succeeds, so a retry updates the copy an unconfirmed commit may have stored.
+    private static final NamespacedKey RECOVERY_KEY = new NamespacedKey("ultiworlds", "inventory_recovery_key");
+
     private static final NamespacedKey RECOVERY = new NamespacedKey("ultiworlds", "inventory_recovery");
 
     // Before the first isolated load, Bukkit can still hold the old group's live inventory.
@@ -283,6 +287,7 @@ public class InventoryIsolationService {
     }
 
     private void write(WorldInventory snapshot, boolean fresh, String destinationId) {
+        if (fresh) snapshot.setId(newRowId(snapshot));
         // A plain counted JSON update can still be waiting for its first disk checkpoint.
         dataOperator.transaction(() -> {
             if (fresh) dataOperator.insert(snapshot);
@@ -293,6 +298,23 @@ public class InventoryIsolationService {
                 throw new IllegalStateException("Destination was deleted during the transfer");
             }
         });
+    }
+
+    /**
+     * A first save that timed out may still complete. Deriving the ID from the player and group makes a
+     * retry collide with it instead of adding a second row. Rows that already exist keep their own ID.
+     */
+    private String newRowId(WorldInventory row) {
+        String id = UUID.nameUUIDFromBytes(("UltiWorlds:ulti_world_inventory:" + row.getPlayerUuid() + ":"
+                + row.getWorldGroup()).getBytes(StandardCharsets.UTF_8)).toString();
+        // JSON storage ignores an insert under a used ID, and the update after it would replace that row.
+        WorldInventory holder = dataOperator.getById(id);
+        if (holder == null) return id;
+        if (row.getPlayerUuid().equals(holder.getPlayerUuid()) && row.getWorldGroup().equals(holder.getWorldGroup())) {
+            throw new IllegalStateException("The inventory was saved by another write");
+        }
+        // Someone moved the row to another player or group. Leave it alone.
+        return UUID.randomUUID().toString();
     }
 
     // Compensate a committed write only after a failed restore.
@@ -314,8 +336,9 @@ public class InventoryIsolationService {
         var data = player.getPersistentDataContainer();
         if (data.has(OWNER) || data.has(INVENTORY_ORIGIN)) return;
         try {
-            Snapshot live = snapshot(player, inventoryKey(player.getWorld().getName()), null);
-            Snapshot destination = prepare(player, group, live);
+            String current = inventoryKey(player.getWorld().getName());
+            Snapshot live = snapshot(player, current, null);
+            Snapshot destination = prepare(player, group, live, group.equals(current));
             applyOrRestore(player, destination, live);
             player.getPersistentDataContainer().set(LIVE_GROUP, PersistentDataType.STRING, group);
         } catch (Exception failure) {
@@ -324,7 +347,11 @@ public class InventoryIsolationService {
         }
     }
 
-    private Snapshot prepare(Player player, String group, Snapshot live) {
+    /**
+     * Contents the row never held start empty, like a group without a row. When the live contents already
+     * belong to the group ({@code owned}), they were never saved anywhere else and must stay.
+     */
+    private Snapshot prepare(Player player, String group, Snapshot live, boolean owned) {
         WorldInventory row = find(player.getUniqueId(), group);
         if (row == null) {
             return new Snapshot(WorldInventory.create(player.getUniqueId(), group), null, null, null, null, List.of());
@@ -333,16 +360,24 @@ public class InventoryIsolationService {
         ItemStack[] contents = null;
         ItemStack[] armor = null;
         ItemStack hand = null;
-        if (config.isSeparateInventory()) {
+        // One missing part of a saved inventory is damage, not an inventory that was never saved.
+        boolean inventorySaved = row.getInventoryData() != null || row.getArmorData() != null
+                || row.getOffHandData() != null;
+        if (config.isSeparateInventory() && inventorySaved) {
             contents = decode(row.getInventoryData(), live.contents().length, "inventory");
             armor = decode(row.getArmorData(), live.armor().length, "armor");
             // A serialized AIR item decodes to a valid one-slot array containing null.
             if (row.getOffHandData() != null) {
                 hand = decode(row.getOffHandData(), 1, "off-hand")[0];
             }
+        } else if (owned) {
+            contents = live.contents();
+            armor = live.armor();
         }
-        ItemStack[] chest = config.isSeparateEnderChest()
-                ? decode(row.getEnderChestData(), live.chest().length, "ender chest") : null;
+        ItemStack[] chest = owned ? live.chest() : null;
+        if (config.isSeparateEnderChest() && row.getEnderChestData() != null) {
+            chest = decode(row.getEnderChestData(), live.chest().length, "ender chest");
+        }
         Collection<PotionEffect> effects = config.isSeparateEffects() ? decodeEffects(row.getEffectsData(), player) : List.of();
         // Only migrate after every enabled field has passed validation and decoding.
         if (!group.equals(row.getWorldGroup())) {
@@ -582,6 +617,7 @@ public class InventoryIsolationService {
                 if (!Objects.equals(detourEntityIds.remove(player), player.getEntityId())) {
                     restoreAfterDetour(player, target);
                     data.remove(INVENTORY_ORIGIN);
+                    data.remove(RECOVERY_KEY);
                     return complete(player, target);
                 }
                 data.remove(INVENTORY_ORIGIN);
@@ -591,7 +627,7 @@ public class InventoryIsolationService {
                 // Only the committed copy is trustworthy. Never save a partially restored player.
                 if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
                 Snapshot current = snapshot(player, source, null);
-                Snapshot saved = prepare(player, source, current);
+                Snapshot saved = prepare(player, source, current, true);
                 if (saved.row().getId() == null) throw new IllegalStateException("Recovery row is missing");
                 applyOrRestore(player, saved, current);
                 data.remove(RECOVERY);
@@ -609,23 +645,35 @@ public class InventoryIsolationService {
 
     private void restoreAfterDetour(Player player, String target) {
         // Neither group owns the items collected during a blocked crossing.
-        String key = "recovery/" + UUID.randomUUID();
-        Snapshot carried = snapshot(player, key, null);
-        Snapshot destination = prepare(player, target, carried);
-        write(carried.row(), true, destination.row().getId());
+        var data = player.getPersistentDataContainer();
+        String key = data.get(RECOVERY_KEY, PersistentDataType.STRING);
+        if (key == null) {
+            key = "recovery/" + UUID.randomUUID();
+            data.set(RECOVERY_KEY, PersistentDataType.STRING, key);
+        }
+        WorldInventory stored = lookup(player.getUniqueId(), key);
+        Snapshot carried = snapshot(player, key, stored);
+        Snapshot destination = prepare(player, target, carried, false);
+        write(carried.row(), stored == null, destination.row().getId());
 
         var notice = messages.key("worlds.inventory.carried_saved");
         var name = Arg.string("player", player.getName());
         var location = Arg.string("location", key);
         plugin.getLogger().warn(WorldText.plain(messages, notice, name, location));
         messages.send(player, notice, name, location);
-        applyOrRestore(player, destination, carried);
+        try {
+            applyOrRestore(player, destination, carried);
+        } catch (RestoreFailure failure) {
+            // The player no longer holds everything the copy does, so a retry must not overwrite it.
+            data.remove(RECOVERY_KEY);
+            throw failure;
+        }
     }
 
     private TransitionResult transfer(Player player, String source, String target) {
         WorldInventory stored = find(player.getUniqueId(), source);
         Snapshot live = snapshot(player, source, stored);
-        Snapshot destination = prepare(player, target, live);
+        Snapshot destination = prepare(player, target, live, false);
         write(live.row(), stored == null, destination.row().getId());
         try {
             applyOrRestore(player, destination, live);
