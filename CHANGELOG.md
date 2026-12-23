@@ -20,6 +20,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - UltiTools-API 现在会拒绝可能挪动列表项之间注释的 YAML 写入。如果 `config/worlds.yml` 有这种注释，首次启用背包隔离时无法写入
   `group_N` 标识（未转换的组不切换背包，日志会报错），`/world delete` 也可能无法移除 `load_worlds_on_start` 中的条目。
   请把注释移到列表键的上方，再重启。
+- UltiTools-API 7.8.0 changes two storage defaults that affect isolated inventories. Both are set in
+  `plugins/UltiTools/config.yml` and need a restart.
+  - SQLite no longer syncs every commit to disk. A power loss or operating system crash can lose the last few commits,
+    including an inventory just saved during a world change. Set `sqlite.synchronous: FULL` to sync every commit again.
+  - MySQL reads now time out after 30 seconds instead of waiting without limit. If saving an inventory times out during
+    a world change, the player keeps the items they carry and is told that the inventory was not switched. They should
+    return to the previous world. For a slow database, raise `mysql.socketTimeout` (milliseconds; `0` means no limit).
+- UltiTools-API 7.8.0 改了两个影响隔离背包的存储默认值。两项都在 `plugins/UltiTools/config.yml` 中设置，修改后需要重启。
+  - SQLite 不再为每次提交同步写盘。断电或操作系统崩溃可能丢失最后几次提交，包括切换世界时刚保存的背包。
+    设置 `sqlite.synchronous: FULL` 可恢复每次提交都同步写盘。
+  - MySQL 读取现在 30 秒后超时，以前不限时。如果切换世界时保存背包超时，玩家会保留身上的物品，并收到背包未切换的提示，
+    此时应返回原来的世界。数据库较慢时，可调大 `mysql.socketTimeout`（单位毫秒，`0` 表示不限时）。
 
 ### Fixed
 
