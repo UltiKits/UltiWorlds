@@ -31,6 +31,8 @@ class UltiWorldsTest {
                 var plugin = org.mockito.Mockito.mock(UltiWorlds.class);
                 var logger = UltiWorldsTestHelper.getMockLogger();
                 org.mockito.Mockito.when(plugin.getLogger()).thenReturn(logger);
+                org.mockito.Mockito.when(plugin.getBeanRegistry())
+                        .thenReturn(org.mockito.Mockito.mock(com.ultikits.ultitools.context.BeanRegistry.class));
                 org.mockito.Mockito.when(plugin.registerSelf()).thenCallRealMethod();
                 UltiWorldsTestHelper.setField(plugin, "messages", UltiWorldsTestHelper.messages());
                 assertThat(plugin.registerSelf()).isTrue();

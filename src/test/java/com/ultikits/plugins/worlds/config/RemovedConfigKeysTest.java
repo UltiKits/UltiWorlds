@@ -4,6 +4,7 @@ import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.util.WorldText;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.context.BeanRegistry;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.text.Arg;
@@ -81,6 +82,7 @@ class RemovedConfigKeysTest {
         UltiWorlds failing = mock(UltiWorlds.class);
         PluginLogger logger = mock(PluginLogger.class);
         when(failing.getLogger()).thenReturn(logger);
+        when(failing.getBeanRegistry()).thenReturn(mock(BeanRegistry.class));
         var messagesField = UltiWorlds.class.getDeclaredField("messages");
         messagesField.setAccessible(true);
         messagesField.set(failing, messages);

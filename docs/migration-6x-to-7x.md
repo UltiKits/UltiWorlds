@@ -49,7 +49,7 @@ There are no replacement keys for `log.environment.*` (folder-name inference) or
 success or failure overrides. Update any removal text that mentioned deleting files. The success
 message takes `<world>` and `<path>` and explains how to reload the retained save or remove it manually.
 
-UltiTools-API 7.1.0 hides named player-only commands such as `world list` from the server console.
+UltiTools-API 7.x hides named player-only commands such as `world list` from the server console.
 Those commands still cannot run from the console. On Paper the framework replies
 `Unknown command, please enter /world help for help` and shows delete-only help, rather than the
 old in-game-only message. Bare `world` still returns the in-game-only message, and deletion still

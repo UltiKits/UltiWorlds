@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * <p>
  * Every assertion here is deliberately non-null on a live-server-backed accessor, never a bare
  * registry constant -- a bare constant (e.g. {@code Sound.AMBIENT_CAVE}) resolves via
- * {@link java.util.ServiceLoader} merely from the {@code mockbukkit-v1.21} dependency being on the
+ * {@link java.util.ServiceLoader} merely from the {@code mockbukkit-v26.3} dependency being on the
  * classpath, independent of the bootstrap below, and would stay green even if the bootstrap call
  * were silently deleted.
  */

@@ -4,6 +4,7 @@ import java.io.File;
 
 import com.ultikits.plugins.worlds.config.RemovedConfigKeys;
 import com.ultikits.plugins.worlds.config.WorldConfig;
+import com.ultikits.plugins.worlds.service.InventoryIsolationService;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.plugins.worlds.util.WorldText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
@@ -48,6 +49,10 @@ public class UltiWorlds extends UltiToolsPlugin {
         // Deleting a key from WorldConfig does nothing to the operator's existing file, so tell them
         // about any key this version no longer reads.
         warnAboutRemovedConfigKeys();
+        // Not a @PostConstruct: the first isolation start writes group IDs to config/worlds.yml, and the
+        // framework commits its own pending write to that file only after the beans are created.
+        getBeanRegistry().getBeansOfType(InventoryIsolationService.class).values()
+                .forEach(InventoryIsolationService::init);
         return true;
     }
 
@@ -60,7 +65,7 @@ public class UltiWorlds extends UltiToolsPlugin {
     protected void onReload() {
         warnAboutRemovedConfigKeys();
         // A default_world edited to a name that is no loaded world is named again after a reload.
-        getContext().getBean(WorldService.class).warnAboutUnknownDefaultWorld();
+        getBeanRegistry().getBean(WorldService.class).warnAboutUnknownDefaultWorld();
     }
 
     private void warnAboutRemovedConfigKeys() {

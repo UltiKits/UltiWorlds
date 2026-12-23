@@ -2,13 +2,13 @@
 
 <div align="center">
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 [![License](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
 **UltiWorlds** 是 UltiTools-API 框架下的多世界管理模块，提供完整的世界创建、传送、保护和背包隔离功能。
 
-Requires UltiTools-API 7.1.0 or later; an older framework refuses to load this module. /
-需要 UltiTools-API 7.1.0 或更高版本；更早的框架会拒绝加载本模块。
+Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this module. /
+需要 UltiTools-API 7.8.0 或更高版本；更早的框架会拒绝加载本模块。
 
 [English](#english) | [简体中文](#简体中文)
 
@@ -256,7 +256,7 @@ world_isolation:
 
 ### 📦 Installation
 
-1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 or later (required)
+1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 or later (required)
 2. Download UltiWorlds module
 3. Place in `plugins/UltiTools/plugins/` directory
 4. Restart server

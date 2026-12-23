@@ -114,7 +114,7 @@ public final class WorldsPaperProbe extends JavaPlugin {
         var module = framework.getPluginManager().getPluginList().stream()
                 .filter(candidate -> "UltiWorlds".equals(candidate.getPluginName())).findFirst().orElseThrow();
         var serviceType = module.getClass().getClassLoader().loadClass("com.ultikits.plugins.worlds.service.WorldService");
-        var service = module.getContext().getBean(serviceType);
+        var service = module.getBeanRegistry().getBean(serviceType);
         if (startup) {
             verifyLegacyWorldStorage(serviceType, service, LEGACY_STARTUP, World.Environment.NORMAL, LEGACY_NORMAL_UUID, true);
             return;

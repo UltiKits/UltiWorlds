@@ -5,6 +5,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- **Requires UltiTools-API 7.8.0 or later** (`api-version: 780`, previously `710`). An older framework refuses to load
+  this module. Upgrade the framework before replacing this module's JAR.
+- **需要 UltiTools-API 7.8.0 或更高版本**（`api-version` 从 `710` 提高到 `780`）。更早的框架会拒绝加载本模块。请先升级框架，
+  再替换本模块的 JAR。
+- UltiTools-API now refuses to write a YAML file when that would move a comment placed between list items. If
+  `config/worlds.yml` has such a comment, the first isolation start cannot add the `group_N` IDs (switching stays off
+  for the unconverted groups, with an error in the log), and `/world delete` can fail to remove the world's
+  `load_worlds_on_start` entry. Move the comment above the list's key, then restart.
+- UltiTools-API 现在会拒绝可能挪动列表项之间注释的 YAML 写入。如果 `config/worlds.yml` 有这种注释，首次启用背包隔离时无法写入
+  `group_N` 标识（未转换的组不切换背包，日志会报错），`/world delete` 也可能无法移除 `load_worlds_on_start` 中的条目。
+  请把注释移到列表键的上方，再重启。
+
+### Fixed
+
+- With UltiTools-API 7.3.0 or later, the first start with `world_isolation.enabled: true` logged that the prepared
+  configuration "was not written to disk", and settings missing from `config/worlds.yml` were not added until the next
+  start. The group IDs are now written after the framework has written the file.
+- 在 UltiTools-API 7.3.0 及更高版本上，首次以 `world_isolation.enabled: true` 启动时，日志会提示准备好的配置
+  「was not written to disk」，`config/worlds.yml` 中缺少的设置要到下次启动才会补上。现在组标识会在框架写完该文件之后再写入。
+
 ## [3.0.0] - 2026-12-07
 
 - Migrates to UltiTools-API 7.1.0 (`api-version: 710`) on Paper 26.3 and Java 25. Copy custom `lang/` values to
