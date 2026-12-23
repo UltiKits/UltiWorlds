@@ -1446,7 +1446,7 @@ class InventoryIsolationServiceTest {
         }
 
         @Test
-        @DisplayName("loadInventory should reject missing ender chest data in an existing row")
+        @DisplayName("loadInventory should keep the live ender chest when the row of the current group lacks one")
         void loadInventoryEnderChest() {
             when(mockConfig.isSeparateInventory()).thenReturn(false);
             when(mockConfig.isSeparateEnderChest()).thenReturn(true);
@@ -1464,10 +1464,12 @@ class InventoryIsolationServiceTest {
                     player.getUniqueId(), "world");
             inventory.setEnderChestData(null); // null ender chest data
             mockQueryReturning(inventory);
+            ItemStack[] live = player.getEnderChest().getContents();
 
             service.loadInventory(player, "world");
 
-            verify(player.getEnderChest(), never()).setContents(any());
+            verify(player.getEnderChest(), never()).clear();
+            verify(player.getEnderChest()).setContents(live);
         }
 
         @ParameterizedTest
