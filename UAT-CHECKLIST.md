@@ -16,13 +16,15 @@ for real-machine verification, not user-facing documentation.
   as `.neg-<slug>` — a negative case still tests the same feature, so the base ID is unchanged.
   `ultiworlds.world.change-effects.group-name` tests `ultiworlds.world.change-effects`
   separately because it requires a save from before the inventory key migration.
-  The scheduled checks have two exceptions. `ultiworlds.task.auto-unload-empty-worlds.exact-timeout`
+  The scheduled checks have three exceptions. `ultiworlds.task.auto-unload-empty-worlds.exact-timeout`
   tests the inclusive time limit of `ultiworlds.task.auto-unload-empty-worlds` separately
   because it needs a debugger. `ultiworlds.task.auto-unload.reload-interval` and its
   `.neg-out-of-range` case test how `/ul reload` applies `auto_unload.check_interval` to the
   framework-bound check — the features `ultiworlds.task.auto-unload-empty-worlds` and
   `ultiworlds.config.worlds.auto_unload.check_interval` together. `FEATURES.md` keeps one
   `scheduled` row per `@Scheduled` site, so the reload behaviour has no row of its own there.
+  `ultiworlds.task.auto-unload.switched-off` tests how turning `auto_unload.enabled` off and on again
+  affects the timing of `ultiworlds.task.auto-unload-empty-worlds`.
 - **Layer**, copied verbatim from the real-client acceptance tooling's fixed vocabulary so no
   translation step exists at dispatch time: `protocol`, `java-client`, `os-input`, `pixel`,
   `server`, `human`.
@@ -50,7 +52,8 @@ for real-machine verification, not user-facing documentation.
   then deletes it as a player), `uatworld-console-prot` (created for
   `ultiworlds.world.delete.console.neg-protected`, which proves it is NOT deleted), and
   `uatworld-autounload` (created by `ultiworlds.task.auto-unload-empty-worlds` and loaded again by
-  `ultiworlds.task.auto-unload.reload-interval`; both rows only unload it, no row deletes it). A passing run
+  `ultiworlds.task.auto-unload.reload-interval` and `ultiworlds.task.auto-unload.switched-off`; all three
+  rows only unload it, no row deletes it). A passing run
   leaves `uatworld-protected-test`, `uatworld-keep` and `uatworld-console-prot` on disk, all three
   listed in `protected_worlds`, and `uatworld-autounload` unloaded; the operator removes them by
   hand afterwards.

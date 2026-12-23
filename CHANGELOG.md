@@ -36,10 +36,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - After `auto_unload.enabled` was turned off and on again with `/ul reload`, the first check could unload an empty world
-  at once, because the time spent with the option off counted as empty time. The empty time now starts again.
-  (UltiKits/UltiWorlds#135)
+  at once, because the time spent with the option off counted as empty time. The empty time now starts
+  again if the option was off for at least one `auto_unload.check_interval`. (UltiKits/UltiWorlds#135)
 - 用 `/ul reload` 关闭 `auto_unload.enabled` 再重新打开后，第一次检查就可能卸载空世界，因为关闭期间也算进了空置时间。
-  现在空置时间会重新计算。
+  现在只要关满一个 `auto_unload.check_interval`，空置时间就会重新计算。
 
 - With UltiTools-API 7.3.0 or later, the first start with `world_isolation.enabled: true` logged that the prepared
   configuration "was not written to disk", and settings missing from `config/worlds.yml` were not added until the next
