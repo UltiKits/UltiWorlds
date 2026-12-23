@@ -62,6 +62,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `world_isolation.shared_worlds`. The message now names both causes and asks to check the write permission.
 - `config/worlds.yml` 能读取但无法写入时，首次启用背包隔离的日志会误报无法读取 `world_isolation.shared_worlds`。
   现在提示会同时说明读取和写入两种原因，并提醒检查写入权限。
+- After a `separate_*` option was turned off and on again, players who had changed groups in between got a second copy of
+  their items, and items saved for another group were overwritten. UltiWorlds now remembers, for each option, which group
+  the contents a player carries belong to. On the next group change they are saved to that group. Changes made while the
+  option was off count for that group too. (UltiKits/UltiWorlds#133)
+- 关闭某个 `separate_*` 选项再重新打开后，期间换过组的玩家会多出一份物品，另一组的存档也会被覆盖。现在每个选项都会记住
+  玩家身上的内容属于哪个组，下次换组时存回该组。选项关闭期间的变动也算在该组。
 
 ## [3.0.0] - 2026-12-07
 

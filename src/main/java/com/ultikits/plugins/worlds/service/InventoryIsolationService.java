@@ -15,6 +15,7 @@ import com.ultikits.ultitools.utils.ItemStackUtils;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -201,6 +202,80 @@ public class InventoryIsolationService {
     // Before the first isolated load, Bukkit can still hold the old group's live inventory.
     private static final NamespacedKey SPLIT = new NamespacedKey("ultiworlds", "inventory_split");
 
+    /** One {@code separate_*} option: the row fields it covers, and who owns the player's live copy of them. */
+    private enum Part {
+        INVENTORY, ENDER_CHEST, EXPERIENCE, HEALTH, HUNGER, EFFECTS;
+
+        private static final String SAVED = "";
+
+        /**
+         * Saved with the player: the group the live contents belong to. It stays the same while the option is
+         * off, because the contents then follow the player through other groups. {@link #SAVED} marks contents
+         * that a failed restore left damaged after they had been saved.
+         */
+        private final NamespacedKey owner =
+                new NamespacedKey("ultiworlds", "inventory_owner_" + name().toLowerCase(Locale.ROOT));
+
+        void copy(WorldInventory from, WorldInventory to) {
+            switch (this) {
+                case INVENTORY -> {
+                    to.setInventoryData(from.getInventoryData());
+                    to.setArmorData(from.getArmorData());
+                    to.setOffHandData(from.getOffHandData());
+                }
+                case ENDER_CHEST -> to.setEnderChestData(from.getEnderChestData());
+                case EXPERIENCE -> {
+                    to.setExperienceLevel(from.getExperienceLevel());
+                    to.setExperiencePoints(from.getExperiencePoints());
+                }
+                case HEALTH -> {
+                    to.setHealth(from.getHealth());
+                    to.setMaxHealth(from.getMaxHealth());
+                }
+                case HUNGER -> {
+                    to.setFoodLevel(from.getFoodLevel());
+                    to.setSaturation(from.getSaturation());
+                }
+                case EFFECTS -> to.setEffectsData(from.getEffectsData());
+            }
+        }
+    }
+
+    // Older versions move the live group without the part owners. The owners only count while both agree.
+    private static final NamespacedKey OWNERS_GROUP = new NamespacedKey("ultiworlds", "inventory_owners_group");
+
+    private Set<Part> enabledParts() {
+        Set<Part> parts = EnumSet.noneOf(Part.class);
+        if (config.isSeparateInventory()) parts.add(Part.INVENTORY);
+        if (config.isSeparateEnderChest()) parts.add(Part.ENDER_CHEST);
+        if (config.isSeparateExperience()) parts.add(Part.EXPERIENCE);
+        if (config.isSeparateHealth()) parts.add(Part.HEALTH);
+        if (config.isSeparateHunger()) parts.add(Part.HUNGER);
+        if (config.isSeparateEffects()) parts.add(Part.EFFECTS);
+        return parts;
+    }
+
+    private static boolean ownersCurrent(PersistentDataContainer data) {
+        return Objects.equals(data.get(LIVE_GROUP, PersistentDataType.STRING),
+                data.get(OWNERS_GROUP, PersistentDataType.STRING));
+    }
+
+    private static String partOwner(Player player, Part part, String liveGroup) {
+        var data = player.getPersistentDataContainer();
+        String owner = ownersCurrent(data) ? data.get(part.owner, PersistentDataType.STRING) : null;
+        return owner == null || owner.equals(Part.SAVED) ? liveGroup : owner;
+    }
+
+    private static void recordGroup(Player player, String group, Set<Part> loaded) {
+        var data = player.getPersistentDataContainer();
+        if (!ownersCurrent(data)) {
+            for (Part part : Part.values()) data.remove(part.owner);
+        }
+        data.set(LIVE_GROUP, PersistentDataType.STRING, group);
+        data.set(OWNERS_GROUP, PersistentDataType.STRING, group);
+        for (Part part : loaded) data.set(part.owner, PersistentDataType.STRING, group);
+    }
+
     private String liveOwner(Player player, String key) {
         if (key.startsWith(WORLD_KEY) && !player.getPersistentDataContainer().has(SPLIT)) {
             return legacyOwner(key.substring(WORLD_KEY.length()));
@@ -219,7 +294,8 @@ public class InventoryIsolationService {
             String live = player.getPersistentDataContainer().get(LIVE_GROUP, PersistentDataType.STRING);
             if (live != null && !group.equals(legacyOwner(live))) return;
             WorldInventory stored = find(player.getUniqueId(), group);
-            write(snapshot(player, group, stored).row(), stored == null, null);
+            Set<Part> parts = enabledParts();
+            write(changes(player, group, stored, snapshot(player, group, stored, parts), null), null);
         } catch (Exception e) {
             String message = WorldText.plain(messages, messages.key("worlds.log.inventory.save_failed"),
                     Arg.string("player", player.getName()));
@@ -227,23 +303,29 @@ public class InventoryIsolationService {
         }
     }
 
-    private record Snapshot(WorldInventory row, ItemStack[] contents, ItemStack[] armor,
-                            ItemStack hand, ItemStack[] chest, Collection<PotionEffect> effects) {}
+    private record Snapshot(WorldInventory row, ItemStack[] contents, ItemStack[] armor, ItemStack hand,
+                            ItemStack[] chest, Collection<PotionEffect> effects, Set<Part> parts) {}
 
-    private Snapshot snapshot(Player player, String group, WorldInventory stored) {
-        // Operators may return a cached entity. Keep disabled fields without editing that entity.
-        WorldInventory inv = stored == null ? WorldInventory.create(player.getUniqueId(), group)
-                : stored.copyWithoutId();
-        if (stored != null) {
-            inv.setId(stored.getId());
-            inv.setWorldGroup(group);
-        }
+    /** A row to write and its stored version, or null for a new row. */
+    private record Change(WorldInventory row, WorldInventory previous) {}
+
+    // Operators may return a cached entity. Keep other fields without editing that entity.
+    private static WorldInventory copyOrCreate(Player player, String group, WorldInventory stored) {
+        if (stored == null) return WorldInventory.create(player.getUniqueId(), group);
+        WorldInventory row = stored.copyWithoutId();
+        row.setId(stored.getId());
+        row.setWorldGroup(group);
+        return row;
+    }
+
+    private Snapshot snapshot(Player player, String group, WorldInventory stored, Set<Part> parts) {
+        WorldInventory inv = copyOrCreate(player, group, stored);
         ItemStack[] contents = null;
         ItemStack[] armor = null;
         ItemStack hand = null;
         ItemStack[] chest = null;
         Collection<PotionEffect> effects = List.of();
-        if (config.isSeparateInventory()) {
+        if (parts.contains(Part.INVENTORY)) {
             contents = player.getInventory().getContents();
             armor = player.getInventory().getArmorContents();
             hand = player.getInventory().getItemInOffHand();
@@ -253,51 +335,79 @@ public class InventoryIsolationService {
                     Objects.requireNonNull(ItemStackUtils.serializeItem(hand), "off-hand serialization failed"));
         }
 
-        if (config.isSeparateEnderChest()) {
+        if (parts.contains(Part.ENDER_CHEST)) {
             chest = player.getEnderChest().getContents();
             inv.setEnderChestData(encode(chest, "ender chest"));
         }
 
-        if (config.isSeparateExperience()) {
+        if (parts.contains(Part.EXPERIENCE)) {
             inv.setExperienceLevel(player.getLevel());
             inv.setExperiencePoints(player.getExp());
         }
 
-        if (config.isSeparateHealth()) {
+        if (parts.contains(Part.HEALTH)) {
             inv.setHealth(player.getHealth());
             inv.setMaxHealth(player.getMaxHealth());
         }
 
-        if (config.isSeparateHunger()) {
+        if (parts.contains(Part.HUNGER)) {
             inv.setFoodLevel(player.getFoodLevel());
             inv.setSaturation(player.getSaturation());
         }
 
-        if (config.isSeparateEffects()) {
+        if (parts.contains(Part.EFFECTS)) {
             effects = List.copyOf(player.getActivePotionEffects());
             inv.setEffectsData(serializeEffects(effects));
         }
 
-        validate(inv);
-        return new Snapshot(inv, contents, armor, hand, chest, effects);
+        validate(inv, parts);
+        return new Snapshot(inv, contents, armor, hand, chest, effects, parts);
     }
 
     private static String encode(ItemStack[] items, String field) {
         return Objects.requireNonNull(ItemStackUtils.serializeItems(items), field + " serialization failed");
     }
 
-    private void write(WorldInventory snapshot, boolean fresh, String destinationId) {
-        if (fresh) snapshot.setId(newRowId(snapshot));
+    /**
+     * The live contents go to the groups that own them. The row of the group being left always gets written, but
+     * keeps the parts that belong elsewhere.
+     */
+    private List<Change> changes(Player player, String source, WorldInventory stored, Snapshot live,
+                                 WorldInventory destination) {
+        Map<String, Change> changes = new LinkedHashMap<>();
+        changes.put(source, new Change(copyOrCreate(player, source, stored), stored));
+        for (Part part : live.parts()) {
+            Change change = changes.computeIfAbsent(partOwner(player, part, source), owner -> {
+                WorldInventory previous = destination != null && owner.equals(destination.getWorldGroup())
+                        ? destination : find(player.getUniqueId(), owner);
+                if (previous != null && previous.getId() == null) previous = null;
+                return new Change(copyOrCreate(player, owner, previous), previous);
+            });
+            part.copy(live.row(), change.row());
+        }
+        return List.copyOf(changes.values());
+    }
+
+    private void write(List<Change> changes, String destinationId) {
+        for (Change change : changes) {
+            if (change.previous() == null) change.row().setId(newRowId(change.row()));
+        }
         // A plain counted JSON update can still be waiting for its first disk checkpoint.
         dataOperator.transaction(() -> {
-            if (fresh) dataOperator.insert(snapshot);
-            int rows = dataOperator.updateCounted(snapshot);
-            if (rows != 1) throw new IllegalStateException("Expected one source row, wrote " + rows);
+            for (Change change : changes) {
+                if (change.previous() == null) dataOperator.insert(change.row());
+                update(change.row());
+            }
             // Make this the first transactional read so a repeatable-read snapshot cannot predate the write.
             if (destinationId != null && dataOperator.getById(destinationId) == null) {
                 throw new IllegalStateException("Destination was deleted during the transfer");
             }
         });
+    }
+
+    private void update(WorldInventory row) {
+        int rows = dataOperator.updateCounted(row);
+        if (rows != 1) throw new IllegalStateException("Expected one row, wrote " + rows);
     }
 
     /**
@@ -318,10 +428,14 @@ public class InventoryIsolationService {
     }
 
     // Compensate a committed write only after a failed restore.
-    private void rollback(WorldInventory written, WorldInventory previous, RuntimeException failure) {
+    private void rollback(List<Change> written, RuntimeException failure) {
         try {
-            if (previous == null) dataOperator.transaction(() -> dataOperator.delById(written.getId()));
-            else write(previous.copyForRestore(), false, null);
+            dataOperator.transaction(() -> {
+                for (Change change : written) {
+                    if (change.previous() == null) dataOperator.delById(change.row().getId());
+                    else update(change.previous().copyForRestore());
+                }
+            });
         } catch (RuntimeException rollbackFailure) {
             failure.addSuppressed(rollbackFailure);
         }
@@ -337,10 +451,11 @@ public class InventoryIsolationService {
         if (data.has(OWNER) || data.has(INVENTORY_ORIGIN)) return;
         try {
             String current = inventoryKey(player.getWorld().getName());
-            Snapshot live = snapshot(player, current, null);
-            Snapshot destination = prepare(player, group, live, group.equals(current));
+            Set<Part> parts = enabledParts();
+            Snapshot live = snapshot(player, current, null, parts);
+            Snapshot destination = prepare(player, group, live, parts, group.equals(current));
             applyOrRestore(player, destination, live);
-            player.getPersistentDataContainer().set(LIVE_GROUP, PersistentDataType.STRING, group);
+            recordGroup(player, group, parts);
         } catch (Exception failure) {
             plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.load_failed"),
                     Arg.string("player", player.getName())), failure);
@@ -351,19 +466,21 @@ public class InventoryIsolationService {
      * Contents the row never held start empty, like a group without a row. When the live contents already
      * belong to the group ({@code owned}), they were never saved anywhere else and must stay.
      */
-    private Snapshot prepare(Player player, String group, Snapshot live, boolean owned) {
+    private Snapshot prepare(Player player, String group, Snapshot live, Set<Part> parts,
+                             boolean owned) {
         WorldInventory row = find(player.getUniqueId(), group);
         if (row == null) {
-            return new Snapshot(WorldInventory.create(player.getUniqueId(), group), null, null, null, null, List.of());
+            return new Snapshot(WorldInventory.create(player.getUniqueId(), group),
+                    null, null, null, null, List.of(), parts);
         }
-        validate(row);
+        validate(row, parts);
         ItemStack[] contents = null;
         ItemStack[] armor = null;
         ItemStack hand = null;
         // One missing part of a saved inventory is damage, not an inventory that was never saved.
         boolean inventorySaved = row.getInventoryData() != null || row.getArmorData() != null
                 || row.getOffHandData() != null;
-        if (config.isSeparateInventory() && inventorySaved) {
+        if (parts.contains(Part.INVENTORY) && inventorySaved) {
             contents = decode(row.getInventoryData(), live.contents().length, "inventory");
             armor = decode(row.getArmorData(), live.armor().length, "armor");
             // A serialized AIR item decodes to a valid one-slot array containing null.
@@ -375,17 +492,19 @@ public class InventoryIsolationService {
             armor = live.armor();
         }
         ItemStack[] chest = owned ? live.chest() : null;
-        if (config.isSeparateEnderChest() && row.getEnderChestData() != null) {
+        if (parts.contains(Part.ENDER_CHEST) && row.getEnderChestData() != null) {
             chest = decode(row.getEnderChestData(), live.chest().length, "ender chest");
         }
-        Collection<PotionEffect> effects = config.isSeparateEffects() ? decodeEffects(row.getEffectsData(), player) : List.of();
+        Collection<PotionEffect> effects = parts.contains(Part.EFFECTS)
+                ? decodeEffects(row.getEffectsData(), player) : List.of();
         // Only migrate after every enabled field has passed validation and decoding.
         if (!group.equals(row.getWorldGroup())) {
             row = row.copyForRestore();
             row.setWorldGroup(group);
-            write(row, false, null);
+            WorldInventory migrated = row;
+            dataOperator.transaction(() -> update(migrated));
         }
-        return new Snapshot(row, contents, armor, hand, chest, effects);
+        return new Snapshot(row, contents, armor, hand, chest, effects, parts);
     }
 
     private static ItemStack[] decode(String data, int size, String field) {
@@ -396,16 +515,16 @@ public class InventoryIsolationService {
         return items;
     }
 
-    private void validate(WorldInventory row) {
-        if (config.isSeparateExperience() && (row.getExperienceLevel() < 0
+    private static void validate(WorldInventory row, Set<Part> parts) {
+        if (parts.contains(Part.EXPERIENCE) && (row.getExperienceLevel() < 0
                 || !inRange(row.getExperiencePoints(), 0, 1))) {
             throw new IllegalArgumentException("Invalid experience");
         }
-        if (config.isSeparateHealth() && (!Double.isFinite(row.getMaxHealth()) || row.getMaxHealth() <= 0
+        if (parts.contains(Part.HEALTH) && (!Double.isFinite(row.getMaxHealth()) || row.getMaxHealth() <= 0
                 || !inRange(row.getHealth(), 0, Double.MAX_VALUE))) {
             throw new IllegalArgumentException("Invalid health");
         }
-        if (config.isSeparateHunger() && (!inRange(row.getFoodLevel(), 0, 20)
+        if (parts.contains(Part.HUNGER) && (!inRange(row.getFoodLevel(), 0, 20)
                 || !inRange(row.getSaturation(), 0, 20))) {
             throw new IllegalArgumentException("Invalid hunger");
         }
@@ -438,9 +557,10 @@ public class InventoryIsolationService {
         }
     }
 
-    private void apply(Player player, Snapshot state) {
+    private static void apply(Player player, Snapshot state) {
         WorldInventory row = state.row();
-        if (config.isSeparateInventory()) {
+        Set<Part> parts = state.parts();
+        if (parts.contains(Part.INVENTORY)) {
             if (state.contents() == null) {
                 player.getInventory().clear();
             } else {
@@ -450,23 +570,23 @@ public class InventoryIsolationService {
                 if (row.getOffHandData() != null) player.getInventory().setItemInOffHand(state.hand());
             }
         }
-        if (config.isSeparateEnderChest()) {
+        if (parts.contains(Part.ENDER_CHEST)) {
             if (state.chest() == null) player.getEnderChest().clear();
             else player.getEnderChest().setContents(state.chest());
         }
-        if (config.isSeparateExperience()) {
+        if (parts.contains(Part.EXPERIENCE)) {
             player.setLevel(row.getExperienceLevel());
             player.setExp(row.getExperiencePoints());
         }
-        if (config.isSeparateHealth()) {
+        if (parts.contains(Part.HEALTH)) {
             player.setMaxHealth(row.getMaxHealth());
             player.setHealth(Math.min(row.getHealth(), row.getMaxHealth()));
         }
-        if (config.isSeparateHunger()) {
+        if (parts.contains(Part.HUNGER)) {
             player.setFoodLevel(row.getFoodLevel());
             player.setSaturation(row.getSaturation());
         }
-        if (config.isSeparateEffects()) {
+        if (parts.contains(Part.EFFECTS)) {
             for (PotionEffect effect : player.getActivePotionEffects()) {
                 player.removePotionEffect(effect.getType());
             }
@@ -581,7 +701,10 @@ public class InventoryIsolationService {
         String owner = liveOwner(player, target);
         String source = legacyOwner(data.getOrDefault(LIVE_GROUP, PersistentDataType.STRING, owner));
         if (source.equals(owner)) {
-            data.set(LIVE_GROUP, PersistentDataType.STRING, owner);
+            recordGroup(player, owner, Set.of());
+            for (Part part : enabledParts()) {
+                if (!data.has(part.owner)) data.set(part.owner, PersistentDataType.STRING, owner);
+            }
         } else {
             try {
                 transfer(player, source, target);
@@ -618,7 +741,7 @@ public class InventoryIsolationService {
                     restoreAfterDetour(player, target);
                     data.remove(INVENTORY_ORIGIN);
                     data.remove(RECOVERY_KEY);
-                    return complete(player, target);
+                    return complete(player, target, enabledParts());
                 }
                 data.remove(INVENTORY_ORIGIN);
             }
@@ -626,16 +749,23 @@ public class InventoryIsolationService {
             if (data.has(RECOVERY)) {
                 // Only the committed copy is trustworthy. Never save a partially restored player.
                 if (!source.equals(target)) throw new IllegalStateException("Return to " + source + " for recovery");
-                Snapshot current = snapshot(player, source, null);
-                Snapshot saved = prepare(player, source, current, true);
+                // Load what the failed swap saved, even if an option changed since. Older versions left no record.
+                Set<Part> parts = EnumSet.noneOf(Part.class);
+                for (Part part : Part.values()) {
+                    if (Part.SAVED.equals(data.get(part.owner, PersistentDataType.STRING))) parts.add(part);
+                }
+                boolean unrecorded = parts.isEmpty();
+                if (unrecorded) parts = enabledParts();
+                Snapshot current = snapshot(player, source, null, parts);
+                Snapshot saved = prepare(player, source, current, parts, unrecorded);
                 if (saved.row().getId() == null) throw new IllegalStateException("Recovery row is missing");
                 applyOrRestore(player, saved, current);
                 data.remove(RECOVERY);
-                return complete(player, target);
+                return complete(player, target, parts);
             }
             if (source.equals(target)) {
                 // Reversing a failed crossing reunites the live items with their owner.
-                return complete(player, target);
+                return complete(player, target, Set.of());
             }
             return transfer(player, source, target);
         } catch (Exception failure) {
@@ -652,9 +782,10 @@ public class InventoryIsolationService {
             data.set(RECOVERY_KEY, PersistentDataType.STRING, key);
         }
         WorldInventory stored = lookup(player.getUniqueId(), key);
-        Snapshot carried = snapshot(player, key, stored);
-        Snapshot destination = prepare(player, target, carried, false);
-        write(carried.row(), stored == null, destination.row().getId());
+        Set<Part> parts = enabledParts();
+        Snapshot carried = snapshot(player, key, stored, parts);
+        Snapshot destination = prepare(player, target, carried, parts, false);
+        write(List.of(new Change(carried.row(), stored)), destination.row().getId());
 
         var notice = messages.key("worlds.inventory.carried_saved");
         var name = Arg.string("player", player.getName());
@@ -671,20 +802,30 @@ public class InventoryIsolationService {
     }
 
     private TransitionResult transfer(Player player, String source, String target) {
+        Set<Part> parts = enabledParts();
         WorldInventory stored = find(player.getUniqueId(), source);
-        Snapshot live = snapshot(player, source, stored);
-        Snapshot destination = prepare(player, target, live, false);
-        write(live.row(), stored == null, destination.row().getId());
+        Snapshot live = snapshot(player, source, stored, parts);
+        // Contents that already belong to the target stay on the player.
+        Set<Part> loaded = EnumSet.copyOf(parts);
+        loaded.removeIf(part -> partOwner(player, part, source).equals(target));
+        Snapshot destination = prepare(player, target, live, loaded, false);
+        List<Change> changes = changes(player, source, stored, live, destination.row());
+        write(changes, destination.row().getId());
         try {
             applyOrRestore(player, destination, live);
         } catch (RestoreFailure failure) {
-            player.getPersistentDataContainer().set(RECOVERY, PersistentDataType.BOOLEAN, true);
+            var data = player.getPersistentDataContainer();
+            data.set(RECOVERY, PersistentDataType.BOOLEAN, true);
+            for (Part part : Part.values()) {
+                if (parts.contains(part)) data.set(part.owner, PersistentDataType.STRING, Part.SAVED);
+                else if (Part.SAVED.equals(data.get(part.owner, PersistentDataType.STRING))) data.remove(part.owner);
+            }
             throw failure;
         } catch (RuntimeException failure) {
-            rollback(live.row(), stored, failure);
+            rollback(changes, failure);
             throw failure;
         }
-        return complete(player, target);
+        return complete(player, target, parts);
     }
 
     private TransitionResult failedTransition(Player player, String source, String target, Exception failure) {
@@ -701,9 +842,9 @@ public class InventoryIsolationService {
         return TransitionResult.FAILED;
     }
 
-    private TransitionResult complete(Player player, String target) {
+    private TransitionResult complete(Player player, String target, Set<Part> loaded) {
         var data = player.getPersistentDataContainer();
-        data.set(LIVE_GROUP, PersistentDataType.STRING, target);
+        recordGroup(player, target, loaded);
         data.remove(OWNER);
         return TransitionResult.SUCCESS;
     }

@@ -269,4 +269,180 @@ class InventoryIsolationStorageTest {
         assertThat(rows("renamed by hand")).singleElement().extracting(WorldInventory::getExperienceLevel).isEqualTo(1);
         assertThat(rows("a")).singleElement().extracting(WorldInventory::getExperienceLevel).isEqualTo(8);
     }
+
+    private void option(String option, boolean on) {
+        when(option.equals("ender chest") ? config.isSeparateEnderChest() : config.isSeparateInventory()).thenReturn(on);
+    }
+
+    private Inventory contentsOf(String option) {
+        return option.equals("ender chest") ? player.getEnderChest() : player.getInventory();
+    }
+
+    private void joinIn(String name) {
+        World world = world(name);
+        when(player.getWorld()).thenReturn(world);
+        service.onJoin(player);
+    }
+
+    private static ItemStack[] stack(int size) {
+        ItemStack[] items = new ItemStack[size];
+        items[1] = mock(ItemStack.class);
+        return items;
+    }
+
+    private void assertMoves(String... worlds) {
+        for (int i = 1; i < worlds.length; i++) {
+            assertThat(move(worlds[i - 1], worlds[i])).as(worlds[i - 1] + " to " + worlds[i]).isEqualTo(TransitionResult.SUCCESS);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ender chest", "inventory"})
+    void optionTurnedOffAndOnNeitherCopiesNorOverwritesContents(String option) {
+        option(option, true);
+        Inventory live = contentsOf(option);
+        int size = live.getContents().length;
+        ItemStack[] ofA = live.getContents();
+        assertMoves("a", "b");
+        ItemStack[] ofB = stack(size);
+        live.setContents(ofB);
+        assertMoves("b", "a");
+        assertThat(live.getContents()).isSameAs(ofA);
+
+        option(option, false);
+        assertMoves("a", "b");
+        option(option, true);
+        ItemStack[] changed = stack(size);
+        live.setContents(changed);
+
+        assertMoves("b", "a");
+        assertThat(live.getContents()).as("the contents of a never left the player").isSameAs(changed);
+        assertMoves("a", "b");
+        assertThat(live.getContents()).as("b was not overwritten").isSameAs(ofB);
+        assertMoves("b", "a");
+        assertThat(live.getContents()).isSameAs(changed);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ender chest", "inventory"})
+    void contentsCarriedWhileTheOptionWasOffReturnToTheirGroupFromAnyOther(String option) {
+        option(option, true);
+        Inventory live = contentsOf(option);
+        ItemStack[] ofA = live.getContents();
+        joinIn("a");
+        option(option, false);
+        assertMoves("a", "b", "hub");
+        assertThat(rows("hub")).isEmpty();
+        option(option, true);
+
+        assertMoves("hub", "b");
+        assertThat(live.getContents()).as("b has never saved any").containsOnlyNulls();
+        assertMoves("b", "hub");
+        assertThat(live.getContents()).as("hub has never saved any").containsOnlyNulls();
+        assertMoves("hub", "a");
+        assertThat(live.getContents()).isSameAs(ofA);
+        assertThat(table.getAll()).hasSize(3);
+    }
+
+    @Test
+    void experienceCarriedWhileItsOptionWasOffReturnsToItsGroup() {
+        doAnswer(call -> {
+            level(call.getArgument(0));
+            return null;
+        }).when(player).setLevel(anyInt());
+        level(30);
+        assertMoves("a", "b");
+        level(4);
+        assertMoves("b", "a");
+        when(config.isSeparateExperience()).thenReturn(false);
+        assertMoves("a", "b");
+        when(config.isSeparateExperience()).thenReturn(true);
+        level(10);
+
+        assertMoves("b", "a");
+        assertThat(player.getLevel()).isEqualTo(10);
+        assertMoves("a", "b");
+        assertThat(player.getLevel()).isEqualTo(4);
+    }
+
+    /** Leaves the chest of a on a player who stands in b, with the option on again. */
+    private ItemStack[] carryChestOfAIntoB(ItemStack[] ofB) {
+        option("ender chest", true);
+        assertMoves("a", "b");
+        player.getEnderChest().setContents(ofB);
+        assertMoves("b", "a");
+        option("ender chest", false);
+        assertMoves("a", "b");
+        option("ender chest", true);
+        ItemStack[] changed = stack(27);
+        player.getEnderChest().setContents(changed);
+        return changed;
+    }
+
+    @Test
+    void failedSwitchRestoresEveryRowItWrote() {
+        ItemStack[] carried = carryChestOfAIntoB(stack(27));
+        List<WorldInventory> before = table.getAll();
+        doThrow(new IllegalStateException("apply")).doNothing().when(player).setLevel(anyInt());
+
+        assertThat(move("b", "hub")).isEqualTo(TransitionResult.FAILED);
+        assertThat(table.getAll()).containsExactlyInAnyOrderElementsOf(before);
+        assertThat(player.getEnderChest().getContents()).isSameAs(carried);
+        assertMoves("hub", "b", "a");
+        assertThat(player.getEnderChest().getContents()).isSameAs(carried);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void failedRestoreKeepsBothGroupsWhateverTheOptionSaysOnReturn(boolean stillOn) {
+        ItemStack[] ofB = stack(27);
+        ItemStack[] carried = carryChestOfAIntoB(ofB);
+        doThrow(new IllegalStateException("apply")).doThrow(new IllegalStateException("restore")).doNothing()
+                .when(player).setLevel(anyInt());
+        assertThat(move("b", "hub")).isEqualTo(TransitionResult.FAILED);
+        assertThat(marked("inventory_recovery")).isTrue();
+        option("ender chest", stillOn);
+
+        assertMoves("hub", "b");
+        assertThat(player.getEnderChest().getContents()).isSameAs(ofB);
+        option("ender chest", true);
+        assertMoves("b", "a");
+        assertThat(player.getEnderChest().getContents()).isSameAs(carried);
+        assertMoves("a", "b");
+        assertThat(player.getEnderChest().getContents()).isSameAs(ofB);
+    }
+
+    @Test
+    void optionTurnedOnBeforeRecoveryKeepsContentsTheSavedCopyNeverHeld() {
+        ItemStack[] ofB = stack(27);
+        ItemStack[] carried = carryChestOfAIntoB(ofB);
+        option("ender chest", false);
+        doThrow(new IllegalStateException("apply")).doThrow(new IllegalStateException("restore")).doNothing()
+                .when(player).setLevel(anyInt());
+        assertThat(move("b", "hub")).isEqualTo(TransitionResult.FAILED);
+        option("ender chest", true);
+
+        assertMoves("hub", "b", "a");
+        assertThat(player.getEnderChest().getContents()).isSameAs(carried);
+        assertMoves("a", "b");
+        assertThat(player.getEnderChest().getContents()).isSameAs(ofB);
+    }
+
+    @Test
+    void ownersRecordedBeforeAnOlderVersionMovedThePlayerAreIgnored() {
+        ItemStack[] ofA = player.getEnderChest().getContents();
+        option("ender chest", true);
+        assertMoves("a", "b");
+        // Version 3.0.0 swaps b for hub and records only the group.
+        ItemStack[] ofHub = stack(27);
+        player.getEnderChest().setContents(ofHub);
+        player.getPersistentDataContainer().set(new NamespacedKey("ultiworlds", "inventory_group"),
+                PersistentDataType.STRING, "hub");
+
+        assertMoves("hub", "a");
+        assertThat(player.getEnderChest().getContents()).isSameAs(ofA);
+        assertMoves("a", "hub");
+        assertThat(player.getEnderChest().getContents()).isSameAs(ofHub);
+        assertThat(rows("b")).isEmpty();
+    }
 }

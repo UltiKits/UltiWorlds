@@ -182,6 +182,8 @@ world_isolation:
   该保证针对完全相同的世界名，不合并仅大小写不同的名称，也不提供多进程共享 JSON 目录的协调（#57）。
 - **归还恢复副本中的物品前，先和原世界的存档比对。** 恢复副本（`recovery/<UUID>`）保存玩家当时携带的全部物品，包括从原世界带来的，
   原世界的存档里可能也有同样的物品。只归还原世界存档中没有的部分，整份归还会让物品变多。
+- **重新打开 `separate_*` 选项后，玩家身上的内容要到下次换组时才归位。** 届时会存回选项关闭前所属的组。这依赖选项开启期间留下的记录：
+  如果玩家在选项关闭前没有用本版本进过服，物品仍可能重复或被覆盖，请先备份背包数据库（#133）。
 - **隔离背包中已有的重复行不会自动合并。** 新行使用由玩家和组推出的稳定 ID，已有的行保留原 ID。如果同一玩家的同一组以前已留下两行，
   模块仍读取存储返回的第一行；请先备份数据库，再人工核对（#132）。
 
@@ -277,6 +279,7 @@ world_isolation:
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
 - Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. Removing an already loaded world does not traverse its directory.
 - A recovery copy (`recovery/<UUID>`) holds everything the player carried, including items brought from the world they came from. The saved row of that world can hold the same items. Compare the two before returning anything, and give back only what that row does not hold.
+- After a `separate_*` option is turned on again, players keep what they carry until they next change groups. It is then saved to the group it belonged to before the option was turned off. This needs a record made while the option is on: for players who have not joined with this version before the option is turned off, back up the inventory database first, because items can still be duplicated or overwritten (#133).
 - Duplicate rows already stored for one player and inventory group are not merged. New rows use a stable ID derived from the player and group, and existing rows keep theirs. If a duplicate exists, the module still reads the first row the storage returns; back up the database and compare the rows by hand (#132).
 - Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 - With `world_isolation.separate_effects` enabled, this build reads older records and writes six fields per potion effect. When older builds that accept at most five fields read these records, the entire inventory swap fails. Back up the isolated inventory database before upgrading and upgrade all servers sharing it before resuming play. For rollback, restore the pre-upgrade backup. This discards inventory changes made since the backup.
