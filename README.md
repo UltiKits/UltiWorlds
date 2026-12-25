@@ -44,6 +44,8 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 - **快速传送** - 支持GUI界面和命令行传送
 - **传送冷却** - 可配置的传送冷却时间
 - **出生点管理** - 每个世界独立的出生点设置
+- **安全落点** - 世界自身的出生点会伤到玩家时（岩浆、火、卡在方块里、高处坠落），改到附近 16 格内最近的安全位置；找不到就不传送并说明原因。
+  用 `/world setspawn` 保存的出生点按原样使用，创造和旁观模式的玩家直接传送到出生点
 - **权限控制** - 每个世界可单独设置访问权限
 
 #### 🛡️ 世界保护
@@ -247,6 +249,9 @@ world_isolation:
 - **Quick Teleport** - GUI and command-line teleportation
 - **Teleport Cooldown** - Configurable cooldown between teleports
 - **Spawn Management** - Independent spawn points per world
+- **Safe Arrival** - If a world's own spawn point would hurt the player (lava, fire, inside blocks, a deep fall), the player
+  arrives at the nearest safe place within 16 blocks instead; without one, the player is not teleported and is told why.
+  A spawn saved with `/world setspawn` is used as it is, and players in creative or spectator mode go straight to the spawn point
 - **Permission Control** - Per-world access permissions
 
 #### 🛡️ World Protection
