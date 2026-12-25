@@ -4,7 +4,7 @@
 
 Back up the complete world container with the server stopped, including the main save and any
 separate world directories, and the module's files and database. The [backup steps](../README.md#backup)
-list every location. Keep the backup until after checking the migrated data.
+list every location and explain how to restore. Keep the backup until after checking the migrated data.
 
 1. Start the upgraded server with the original `load_worlds_on_start` list, or run `/world load <name>` in game for a world not in that list. Both routes use the same import checks.
 2. UltiWorlds accepts an unrecorded 6.x save only if it finds one same-name sibling of the main save with `level.dat`, a valid `uid.dat` and one recognizable region layout: `region/` (overworld), `DIM-1/region/` (Nether) or `DIM1/region/` (End). Mixed layouts or a same-name entry in `dimensions/` are refused. The module asks Paper to load the world; it does not move or delete the old directory itself.

@@ -179,7 +179,7 @@ world_isolation:
 
 ### 备份
 
-先停止服务器，再复制文件；多台服务器共用数据库时，全部停止后再备份。还原时同样先停服，并把同一次备份的各部分一起还原。
+先停止服务器，再复制文件；多台服务器共用数据库时，全部停止后再备份。
 
 - 世界：完整复制主世界文件夹，以及与它同级的其他世界文件夹。主世界文件夹里的 `dimensions/` 存放其他世界，`players/data`
   （旧布局为 `playerdata`）存放玩家数据。
@@ -190,7 +190,10 @@ world_isolation:
   - MySQL：用 `mysqldump` 等 MySQL 工具另外导出；复制服务器文件夹不包含这些数据。
   - JSON：完整复制 `plugins/UltiTools/data/UltiWorlds/`，包括隐藏文件。
 
-如果控制台出现过 `数据存储降级`（英文为 `Data store downgraded`），那段时间写入的数据在上面的 JSON 文件夹里，备份时也要复制这个文件夹。
+无论使用哪种存储，只要 `plugins/UltiTools/data/UltiWorlds/` 存在，就一起复制：UltiTools 退回 JSON 存储期间写入的数据在这里。
+
+还原时同样先停服，先把现有的 `UltiWorlds.db`、`UltiWorlds.db-wal` 和 `UltiWorlds.db-shm` 移到别处，再放回同一次备份的全部内容。
+否则留下的旧 `-wal` 会改动还原后的数据库。文件夹要整个替换，不要合并覆盖。
 
 ### ⚠️ 已知限制
 
@@ -297,8 +300,7 @@ world_isolation:
 
 ### Backup
 
-Stop the server before you copy any files. If several servers share a database, stop all of them first. To restore, stop
-the server again and put back all parts of the same backup together.
+Stop the server before you copy any files. If several servers share a database, stop all of them first.
 
 - Worlds: copy the whole main world folder and any other world folders beside it. In the main world folder, `dimensions/`
   holds the other worlds, and `players/data` (`playerdata` in the older layout) holds the player data.
@@ -310,8 +312,12 @@ the server again and put back all parts of the same backup together.
   - MySQL: export the database with a MySQL tool such as `mysqldump`; copying the server folder does not include it.
   - JSON: copy the whole `plugins/UltiTools/data/UltiWorlds/` folder, including hidden files.
 
-If the console has ever shown `Data store downgraded` (`数据存储降级` in Chinese), records written during that time are in the
-JSON folder above, so copy that folder too.
+Whichever storage you use, if `plugins/UltiTools/data/UltiWorlds/` exists, copy it too: it holds what was written while
+UltiTools had fallen back to JSON storage.
+
+To restore, stop the server and first move the current `UltiWorlds.db`, `UltiWorlds.db-wal` and `UltiWorlds.db-shm` elsewhere.
+Then put back everything from the same backup. An old `-wal` left behind would change the restored database. Replace each
+folder as a whole; do not merge it into the current one.
 
 ### ⚠️ Known limitations
 

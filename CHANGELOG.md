@@ -16,7 +16,7 @@ sections that is newer than your version, in this order:
 3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
 4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
 
-Where those sections ask for a backup, follow the [backup steps in the README](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/README.md#backup): stop the
+Where those sections ask you to back up or restore, follow the [backup steps in the README](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/README.md#backup): stop the
 server first, and include every place where the module keeps data.
 
 需要 UltiTools-API 7.8.0 或更高版本。从 4.0.1 升级时，替换模块 JAR 并重启服务器即可，不需要改配置或数据。从 4.0.1 以前的版本升级时，
@@ -27,7 +27,7 @@ server first, and include every place where the module keeps data.
 3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
 4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
 
-这些章节要求备份时，请按 [README 的备份步骤](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/README.md#备份)操作：先停服，并包含模块存放数据的每个位置。
+这些章节要求备份或还原时，请按 [README 的备份步骤](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/README.md#备份)操作：先停服，并包含模块存放数据的每个位置。
 
 ### Fixed
 
