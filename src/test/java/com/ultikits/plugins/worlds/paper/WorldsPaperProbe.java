@@ -287,6 +287,18 @@ public final class WorldsPaperProbe extends JavaPlugin {
         Location beside = floor(built, Material.AIR, Material.STONE);
         built.getBlockAt(1, 100, 0).setType(Material.LAVA, false);
         requireMoved(near, built, beside, 6, "lava beside the feet");
+        for (Material shore : List.of(Material.SOUL_SAND, Material.MUD)) {
+            Location wanted = floor(built, Material.AIR, shore);
+            built.getBlockAt(0, 99, -1).setType(Material.LAVA, false);
+            built.getBlockAt(0, 99, 0).setType(Material.LAVA, false);
+            requireMoved(near, built, wanted, 6, shore + " shore of a lava lake");
+        }
+        Location underLeaves = floor(built, Material.AIR, Material.STONE);
+        built.getBlockAt(-1, 101, -1).setType(Material.OAK_LEAVES, false);
+        require(near.invoke(null, built, underLeaves) == underLeaves, "leaves at the eyes are kept");
+        built.getBlockAt(-1, 101, -1).setType(Material.GLOWSTONE, false);
+        requireMoved(near, built, underLeaves, 6, "glowstone at the eyes");
+        built.getBlockAt(-1, 101, -1).setType(Material.AIR, false);
         Location above = floor(built, Material.AIR, Material.AIR);
         requireMoved(near, built, above, 6, "a deep fall");
         Bukkit.unloadWorld(built, false);
@@ -299,6 +311,9 @@ public final class WorldsPaperProbe extends JavaPlugin {
             requireMoved(near, nether, spawn, 28, "nether spawn of seed " + seed + " again");
             Bukkit.unloadWorld(nether, false);
         }
+        World valley = new WorldCreator("probe_arrival_4242").environment(World.Environment.NETHER).seed(4242).createWorld();
+        requireMoved(near, valley, new Location(valley, -80, 32, 960), 28, "natural soul sand shore");
+        Bukkit.unloadWorld(valley, false);
         for (World.Environment environment : List.of(World.Environment.NETHER, World.Environment.NORMAL, World.Environment.THE_END)) {
             // Every place in reach is outside the border, so all nine chunks are read and every place in them is looked at.
             World closed = new WorldCreator("probe_arrival_" + environment.name().toLowerCase(Locale.ROOT))

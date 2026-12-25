@@ -62,6 +62,9 @@ class SafeArrivalTest {
                 with("feet in a carpet", w -> w.fill(-1, 64, -1, 0, 64, 0, Material.WHITE_CARPET)),
                 with("feet in snow", w -> w.fill(-1, 64, -1, 0, 64, 0, Material.SNOW)),
                 with("a dirt path", w -> w.fill(-1, 63, -1, 0, 63, 0, Material.DIRT_PATH)),
+                with("a soul sand floor", w -> w.fill(-1, 63, -1, 0, 63, 0, Material.SOUL_SAND)),
+                with("leaves touching the eyes", w -> w.put(-1, 65, -1, Material.OAK_LEAVES)),
+                with("glass touching the eyes", w -> w.put(-1, 65, -1, Material.GLASS)),
                 with("beside a one block step", w -> w.put(-1, 64, -1, Material.STONE)),
                 with("a fall of three blocks", w -> w.fill(-20, 63, -20, 20, 63, 20, Material.AIR)
                         .fill(-20, 60, -20, 20, 60, 20, Material.STONE)),
@@ -94,6 +97,11 @@ class SafeArrivalTest {
                 with("lava above the head", w -> w.put(0, 66, 0, Material.LAVA)),
                 with("lava beside the feet", w -> w.lava(1, 64, 0, 0)),
                 with("the surface of a deep lava lake beside the feet", w -> w.lava(1, 63, 0, 0).lava(1, 64, 0, 0)),
+                with("a soul sand shore level with a lava lake", w -> w.fill(-1, 63, -20, -1, 63, 20, Material.SOUL_SAND)
+                        .fill(0, 63, -20, 4, 63, 20, Material.LAVA)),
+                with("a mud shore level with a lava lake", w -> w.fill(-1, 63, -20, -1, 63, 20, Material.MUD)
+                        .fill(0, 63, -20, 4, 63, 20, Material.LAVA)),
+                with("a full block that is not opaque at the head", w -> w.put(-1, 65, -1, Material.GLOWSTONE)),
                 with("lava beside the head", w -> w.put(1, 64, 0, Material.STONE).lava(1, 65, 0, 0)),
                 with("lava landing beside the feet", w -> w.lava(1, 64, 0, 8)),
                 with("lava that can still run one block", w -> w.lava(1, 64, 0, 5)),
@@ -159,6 +167,7 @@ class SafeArrivalTest {
 
     static Stream<Arguments> floors() {
         return Stream.of(Arguments.of(Material.STONE_SLAB, 63.5), Arguments.of(Material.DIRT_PATH, 63.9375),
+                Arguments.of(Material.SOUL_SAND, 63.875),
                 Arguments.of(Material.GLASS, 64.0), Arguments.of(Material.OAK_LEAVES, 64.0));
     }
 

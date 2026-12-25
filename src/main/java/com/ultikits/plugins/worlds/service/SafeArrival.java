@@ -47,6 +47,8 @@ final class SafeArrival {
             Material.LAVA_CAULDRON, Material.CACTUS, Material.SWEET_BERRY_BUSH, Material.WITHER_ROSE,
             Material.POWDER_SNOW);
     private static final Set<Material> CAMPFIRES = EnumSet.of(Material.CAMPFIRE, Material.SOUL_CAMPFIRE);
+    /** The only occluding blocks whose surface is lower than a whole block. */
+    private static final Set<Material> SINKS_IN = EnumSet.of(Material.SOUL_SAND, Material.MUD);
     /** Water and the plants that only grow in it. */
     private static final Set<Material> WATER = EnumSet.of(Material.WATER, Material.BUBBLE_COLUMN, Material.KELP,
             Material.KELP_PLANT, Material.SEAGRASS, Material.TALL_SEAGRASS);
@@ -85,12 +87,13 @@ final class SafeArrival {
         return blocks(body, rest, body.getMaxY()).stream().anyMatch(block -> hurtsInside(block) || lavaRunsInto(block));
     }
 
-    /** Whether the feet or the eyes are inside a block that fills its whole space. */
+    /** Whether the feet are inside a block that fills its whole space, or the eyes are in one that suffocates. */
     private boolean stuck(Location at) {
-        List<Block> filled = new ArrayList<>(blocks(around(at, HALF_EYE_WIDTH, EYES, EYES + EPSILON)));
-        filled.add(world.getBlockAt(at.getBlockX(), at.getBlockY(), at.getBlockZ()));
-        return filled.stream().anyMatch(block -> shape(block).stream().anyMatch(box -> box.getWidthX() > 0.9
-                && box.getWidthZ() > 0.9 && box.getHeight() > 0.9 && block.getY() + box.getMaxY() > at.getY() + EPSILON));
+        Block feet = world.getBlockAt(at.getBlockX(), at.getBlockY(), at.getBlockZ());
+        return blocks(around(at, HALF_EYE_WIDTH, EYES, EYES + EPSILON)).stream()
+                .anyMatch(block -> !block.getType().isAir() && block.isSuffocating())
+                || shape(feet).stream().anyMatch(box -> box.getWidthX() > 0.9 && box.getWidthZ() > 0.9
+                && box.getHeight() > 0.9 && feet.getY() + box.getMaxY() > at.getY() + EPSILON);
     }
 
     /** The height at which the body comes to rest, or NaN if it is hurt on the way there. */
@@ -257,7 +260,7 @@ final class SafeArrival {
         if (type.isAir() || block.isLiquid()) {
             return List.of();
         }
-        return type.isOccluding() ? WHOLE_BLOCK : block.getCollisionShape().getBoundingBoxes();
+        return type.isOccluding() && !SINKS_IN.contains(type) ? WHOLE_BLOCK : block.getCollisionShape().getBoundingBoxes();
     }
 
     private static BoundingBox around(Location at, double halfWidth, double from, double to) {

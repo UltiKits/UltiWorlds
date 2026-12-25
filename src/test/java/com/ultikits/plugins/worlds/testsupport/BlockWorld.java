@@ -39,8 +39,11 @@ public final class BlockWorld extends WorldMock {
             Map.entry(Material.WHITE_CARPET, List.of(box(0, 1, 0.0625))),
             Map.entry(Material.SNOW, List.of(box(0, 1, 0.125))),
             Map.entry(Material.OAK_STAIRS, List.of(box(0, 1, 0.5), new BoundingBox(0, 0.5, 0, 0.5, 1, 1))),
+            Map.entry(Material.SOUL_SAND, List.of(box(0, 1, 0.875))),
+            Map.entry(Material.MUD, List.of(box(0, 1, 0.875))),
             Map.entry(Material.DIRT_PATH, List.of(box(0, 1, 0.9375))),
             Map.entry(Material.GLASS, List.of(box(0, 1, 1))),
+            Map.entry(Material.GLOWSTONE, List.of(box(0, 1, 1))),
             Map.entry(Material.OAK_LEAVES, List.of(box(0, 1, 1))),
             Map.entry(Material.OAK_FENCE, List.of(box(0.375, 0.625, 1.5))),
             Map.entry(Material.CACTUS, List.of(box(0.0625, 0.9375, 0.9375))),
@@ -136,6 +139,11 @@ public final class BlockWorld extends WorldMock {
             @Override
             public BlockData getBlockData() {
                 return states.getOrDefault(getLocation(), getType() == Material.LAVA ? LAVA_SOURCE : super.getBlockData());
+            }
+
+            @Override
+            public boolean isSuffocating() {
+                return getType().isOccluding() || getType() == Material.GLOWSTONE;
             }
 
             @Override
