@@ -240,7 +240,7 @@ class WorldCommandDeleteConfirmationTest {
         click(page, OK);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
-        assertReply("worlds.error.no_permission");
+        assertReply("worlds.error.no_command_permission", Arg.string("permission", "ultiworlds.admin.delete"));
     }
 
     @Test
@@ -261,7 +261,7 @@ class WorldCommandDeleteConfirmationTest {
         assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
         player.addAttachment(UltiTools.getInstance(), "ultiworlds.admin.delete", false);
         request(WORLD);
-        assertReply("worlds.error.no_permission");
+        assertReply("worlds.error.no_command_permission", Arg.string("permission", "ultiworlds.admin.delete"));
         assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
         assertSavePresent();
         assertThat(storage.path(protectedName).resolve("region/r.0.0.mca")).isRegularFile();

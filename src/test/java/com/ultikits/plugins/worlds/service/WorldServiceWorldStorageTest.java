@@ -277,6 +277,7 @@ class WorldServiceWorldStorageTest {
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
         }
         verify(logger).warn(any(IOException.class), eq("Cannot verify or load world arena: the recorded dimension is not a verifiable directory or is redirected: " + recorded));
+        verify(logger).warn(any(IOException.class), eq("Cannot create world arena: the recorded dimension is not a verifiable directory or is redirected: " + recorded));
         assertThat(namespace).isSymbolicLink();
     }
 
@@ -321,6 +322,7 @@ class WorldServiceWorldStorageTest {
                     .isEqualTo(WorldService.CreateResult.FAILED);
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
         }
+        verify(logger).warn(any(IOException.class), eq("Cannot create world custom_arena: the target dimension already exists or has an invalid key: minecraft:custom_arena"));
         assertThat(missing).doesNotExist();
         assertThat(occupied).isDirectory();
         assertThat(Files.readAllBytes(index)).isEqualTo(previous);
@@ -339,7 +341,61 @@ class WorldServiceWorldStorageTest {
                     .isEqualTo(WorldService.CreateResult.FAILED);
             bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
         }
+        verify(logger).warn(any(IOException.class), eq("Cannot create world arena: a file or folder with the same name, ignoring case, lies next to the main world in " + temporary));
         assertThat(oldWorld).isDirectory();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"environment", "paper-refused", "paper-failed"})
+    void everyOtherRefusedCreationLogsItsReason(String cause) throws IOException {
+        Path level = Files.createDirectory(temporary.resolve("lobby"));
+        Path dimension = level.resolve("dimensions/minecraft/arena");
+        var paperFailure = new IllegalStateException("disk failure");
+        if (cause.equals("environment")) {
+            World world = loadedWorld("arena", dimension.toFile());
+            when(world.getUID()).thenReturn(UUID.randomUUID());
+            when(world.getEnvironment()).thenReturn(World.Environment.NETHER);
+            new WorldLocations(temporary.resolve("world-locations.properties")).remember(world);
+            writePaperUuid(dimension, world.getUID());
+        }
+        UnsafeValues unsafe = mock(UnsafeValues.class);
+        when(unsafe.getMainLevelName()).thenReturn("lobby");
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            bukkit.when(Bukkit::getUnsafe).thenReturn(unsafe);
+            if (cause.equals("paper-failed")) {
+                bukkit.when(() -> Bukkit.createWorld(any(WorldCreator.class))).thenThrow(paperFailure);
+            }
+            assertThat(worldService.createWorld("arena", World.Environment.NORMAL, WorldType.NORMAL, null))
+                    .isEqualTo(WorldService.CreateResult.FAILED);
+            assertThat(worldService.createWorld("arena", World.Environment.NORMAL, WorldType.NORMAL, true, "1")).isNull();
+        }
+        var logged = org.mockito.ArgumentCaptor.forClass(IOException.class);
+        verify(logger, org.mockito.Mockito.times(2)).warn(logged.capture(), eq("Cannot create world arena: " + switch (cause) {
+            case "environment" -> "its existing save was recorded with environment NETHER";
+            case "paper-refused" -> "Paper did not create the world";
+            default -> "Paper failed to create the world; see the attached error";
+        }));
+        if (cause.equals("paper-failed")) {
+            assertThat(logged.getAllValues()).allSatisfy(failure -> assertThat(failure).hasCause(paperFailure));
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void creatingFromARedirectedServerPathLogsThePath() throws IOException {
+        Path real = Files.createDirectories(temporary.resolve("real/lobby"));
+        Path link = Files.createSymbolicLink(temporary.resolve("linked"), real.getParent());
+        when(server.getLevelDirectory()).thenReturn(link.resolve("lobby"));
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getServer).thenReturn(server);
+            bukkit.when(Bukkit::getUnsafe).thenReturn(mock(UnsafeValues.class));
+            assertThat(worldService.createWorld("arena", World.Environment.NORMAL, WorldType.NORMAL, null))
+                    .isEqualTo(WorldService.CreateResult.FAILED);
+            bukkit.verify(() -> Bukkit.createWorld(any(WorldCreator.class)), never());
+        }
+        verify(logger).warn(any(IOException.class), eq("Cannot create world arena: the target dimension has a redirected or invalid ancestor: "
+                + link.resolve("lobby/dimensions/minecraft/arena")));
     }
 
     @Test

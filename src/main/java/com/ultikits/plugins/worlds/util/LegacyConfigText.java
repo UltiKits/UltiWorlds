@@ -1,5 +1,6 @@
 package com.ultikits.plugins.worlds.util;
 
+import com.ultikits.plugins.worlds.entity.WorldSettings;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -18,6 +19,11 @@ public final class LegacyConfigText {
     public static Component text(String value) {
         String normalized = UPPERCASE_CODE.matcher(value).replaceAll(match -> match.group().toLowerCase(Locale.ROOT));
         return LegacyComponentSerializer.legacyAmpersand().deserialize(normalized);
+    }
+
+    /** A world's display name for chat, or its own name when it has none. */
+    public static Component displayName(WorldSettings settings, String worldName) {
+        return text(settings.getDisplayName() == null ? worldName : settings.getDisplayName());
     }
 
     public static Component itemText(String value) {

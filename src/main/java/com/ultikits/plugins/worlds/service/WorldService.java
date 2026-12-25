@@ -18,6 +18,7 @@ import com.ultikits.ultitools.entities.WhereCondition;
 import com.ultikits.ultitools.exceptions.DataAccessException;
 import com.ultikits.ultitools.interfaces.DataOperator;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.Difficulty;
@@ -484,12 +485,15 @@ public class WorldService {
             return false;
         }
 
-        Location destination = resolveDestination(world, settings);
-        player.teleport(destination);
+        Component displayName = LegacyConfigText.displayName(settings, worldName);
+        // Another plugin can cancel the teleport (UltiKits/UltiWorlds#140).
+        if (!player.teleport(resolveDestination(world, settings))) {
+            messages.send(player, messages.key("worlds.error.teleport_failed"), Arg.component("world", displayName));
+            return false;
+        }
         setTpCooldown(player.getUniqueId());
 
-        String displayName = settings.getDisplayName() != null ? settings.getDisplayName() : worldName;
-        messages.send(player, messages.key("worlds.success.teleported"), Arg.string("world", displayName));
+        messages.send(player, messages.key("worlds.success.teleported"), Arg.component("world", displayName));
 
         sendDescription(player, displayName, settings);
         executePostTeleportCommands(player.getName(), worldName, settings);
@@ -521,7 +525,7 @@ public class WorldService {
     }
 
     private Location resolveDestination(World world, WorldSettings settings) {
-        if (config.isUseSpawnLocation() && settings.getSpawnX() != 0) {
+        if (config.isUseSpawnLocation() && settings.hasStoredSpawn()) {
             return new Location(world,
                 settings.getSpawnX(), settings.getSpawnY(), settings.getSpawnZ(),
                 settings.getSpawnYaw(), settings.getSpawnPitch());
@@ -529,13 +533,14 @@ public class WorldService {
         return world.getSpawnLocation();
     }
 
-    private void sendDescription(Player player, String displayName, WorldSettings settings) {
+    private void sendDescription(Player player, Component displayName, WorldSettings settings) {
         if (!config.isShowDescriptionOnTeleport()) {
             return;
         }
         for (String line : WorldSettings.descriptionLines(settings.getDescription())) {
-            player.sendMessage(LegacyConfigText.text(line.replace("{player}", player.getName())
-                    .replace("{world}", displayName)));
+            // The name is inserted as a component, so its colours end with it.
+            player.sendMessage(LegacyConfigText.text(line.replace("{player}", player.getName()))
+                    .replaceText(replace -> replace.matchLiteral("{world}").replacement(displayName)));
         }
     }
 
@@ -559,14 +564,10 @@ public class WorldService {
      */
     public WorldCreationResult createWorld(String name, World.Environment environment, WorldType type,
                                            Boolean generateStructures, String seed) {
-        if (!WorldCreateConversation.WORLD_NAME_PATTERN.matcher(name).matches()) {
+        if (!isNewWorldName(name)) {
             return null;
         }
 
-        if (Bukkit.getWorld(name) != null) {
-            return null;
-        }
-        
         WorldCreator creator = new WorldCreator(name);
         CreateResult mode = creationMode(creator, environment);
         if (mode == CreateResult.FAILED) {
@@ -588,7 +589,7 @@ public class WorldService {
             }
         }
         
-        World world = creator.createWorld();
+        World world = createInPaper(creator);
         if (world != null) {
             rememberWorld(world);
             getOrCreateSettings(world.getName());
@@ -601,14 +602,10 @@ public class WorldService {
      * Create a new world.
      */
     public CreateResult createWorld(String name, World.Environment environment, WorldType type, String generator) {
-        if (!WorldCreateConversation.WORLD_NAME_PATTERN.matcher(name).matches()) {
+        if (!isNewWorldName(name)) {
             return CreateResult.FAILED;
         }
 
-        if (Bukkit.getWorld(name) != null) {
-            return CreateResult.FAILED;
-        }
-        
         WorldCreator creator = new WorldCreator(name);
         CreateResult result = creationMode(creator, environment);
         if (result == CreateResult.FAILED) {
@@ -621,7 +618,7 @@ public class WorldService {
             creator.generator(generator);
         }
         
-        World world = creator.createWorld();
+        World world = createInPaper(creator);
         if (world != null) {
             rememberWorld(world);
             getOrCreateSettings(world.getName());
@@ -630,30 +627,70 @@ public class WorldService {
         return CreateResult.FAILED;
     }
 
+    private boolean isNewWorldName(String name) {
+        if (!WorldCreateConversation.WORLD_NAME_PATTERN.matcher(name).matches()) {
+            logStorageFailure("create_failed", name, new Rejection("invalid_name"));
+            return false;
+        }
+        if (Bukkit.getWorld(name) != null) {
+            logStorageFailure("create_failed", name, new Rejection("already_loaded"));
+            return false;
+        }
+        return true;
+    }
+
+    /** The world Paper created, or {@code null} after logging why there is none. */
+    private World createInPaper(WorldCreator creator) {
+        RuntimeException cause = null;
+        try {
+            World world = creator.createWorld();
+            if (world != null) {
+                return world;
+            }
+        } catch (RuntimeException failure) {
+            cause = failure;
+        }
+        logStorageFailure("create_failed", creator.name(),
+                new Rejection(cause == null ? "paper_create_refused" : "paper_create_failed", cause));
+        return null;
+    }
+
     private CreateResult creationMode(WorldCreator creator, World.Environment environment) {
         try {
             Path level = levelDirectory();
             Path dimension = WorldLocations.dimensionDirectory(level, creator.key());
-            if (dimension == null || Bukkit.getWorld(creator.key()) != null
-                    || WorldLocations.hasLegacyEntry(level.getParent(), creator.name(), null)) {
-                return CreateResult.FAILED;
+            if (dimension == null || Bukkit.getWorld(creator.key()) != null) {
+                throw new Rejection("target_conflict", Arg.string("key", String.valueOf(creator.key())));
+            }
+            if (WorldLocations.hasLegacyEntry(level.getParent(), creator.name(), null)) {
+                throw new Rejection("sibling_exists", Arg.string("path", level.getParent().toString()));
             }
             WorldLocations locations = worldLocations();
             WorldLocations.Identity recorded = locations == null ? null : locations.lookup(creator.name());
             if (recorded != null) {
                 Rejection problem = dimensionProblem(recorded, level);
                 if (problem == null) {
-                    return creator.key().equals(recorded.key()) && recorded.environment() == environment
-                            ? CreateResult.OPENED_EXISTING : CreateResult.FAILED;
+                    if (!creator.key().equals(recorded.key())) {
+                        throw new Rejection("dimension_identity_mismatch", Arg.string("key", recorded.key().toString()));
+                    }
+                    if (recorded.environment() != environment) {
+                        throw new Rejection("other_environment", Arg.string("environment", recorded.environment().name()));
+                    }
+                    return CreateResult.OPENED_EXISTING;
                 }
                 if (!DIMENSION_MISSING.equals(problem.reason)) {
                     throw problem;
                 }
             }
-            return Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS) && WorldLocations.hasRealExistingParent(dimension)
-                    ? CreateResult.CREATED : CreateResult.FAILED;
+            if (!Files.notExists(dimension, LinkOption.NOFOLLOW_LINKS)) {
+                throw new Rejection("target_conflict", Arg.string("key", creator.key().toString()));
+            }
+            if (!WorldLocations.hasRealExistingParent(dimension)) {
+                throw new Rejection("target_ancestor_unverified", Arg.string("path", dimension.toString()));
+            }
+            return CreateResult.CREATED;
         } catch (IOException failure) {
-            logLocationFailure(creator.name(), failure);
+            logStorageFailure("create_failed", creator.name(), failure);
             return CreateResult.FAILED;
         }
     }
@@ -883,6 +920,12 @@ public class WorldService {
 
     private void logLocationFailure(String worldName, IOException failure) {
         logStorageFailure("record_failed", worldName, failure);
+    }
+
+    /** Logs an error that ended a creation outside {@code createWorld}, such as one while saving settings. */
+    public void logCreationError(String worldName, RuntimeException failure) {
+        plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.create_unfinished"),
+                Arg.string("world", worldName)), failure);
     }
 
     private void logStorageFailure(String operation, String worldName, IOException failure) {

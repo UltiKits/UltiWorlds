@@ -19,6 +19,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
@@ -461,8 +462,27 @@ class WorldServiceTest {
             }
         }
 
+        @ParameterizedTest
+        @CsvSource({"0,64,12.5,0,0", "0,64,0,0,0", "0,0,-3,0,0", "0,0,0,90,0", "0,0,0,0,45", "5,0,0,0,0"})
+        @DisplayName("teleportToWorld uses a stored spawn whose X is 0 (UltiWorlds#142)")
+        void teleportToWorldSpawnOnAnAxis(double x, double y, double z, float yaw, float pitch) {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+                World world = mock(World.class);
+                bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
+                when(world.getName()).thenReturn("world");
+                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                mockQueryReturning(null);
+                when(mockConfig.getTpCooldown()).thenReturn(0);
+                Location stored = new Location(world, x, y, z, yaw, pitch);
+                worldService.setWorldSpawn("world", stored);
+
+                assertThat(worldService.teleportToWorld(player, "world")).isTrue();
+                verify(player).teleport(stored);
+            }
+        }
+
         @Test
-        @DisplayName("teleportToWorld should use world spawn when spawnX is 0")
+        @DisplayName("teleportToWorld should use world spawn when no spawn was stored")
         void teleportToWorldDefaultSpawn() {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
                 World world = mock(World.class);
@@ -474,7 +494,7 @@ class WorldServiceTest {
                 Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
 
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
-                settings.setSpawnX(0); // no custom spawn
+                settings.setSpawnY(0); // every spawn field at its initial value: no custom spawn
                 mockQueryReturning(settings);
 
                 when(mockConfig.isUseSpawnLocation()).thenReturn(true);
@@ -509,6 +529,32 @@ class WorldServiceTest {
 
                 assertThat(result).isTrue();
                 verify(player).teleport(spawnLocation);
+            }
+        }
+
+        @Test
+        @DisplayName("a refused teleport starts no cooldown, runs no command and is reported (UltiWorlds#140)")
+        void refusedTeleport() {
+            try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+                World world = mock(World.class);
+                bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
+                when(world.getName()).thenReturn("world");
+                when(world.getSpawnLocation()).thenReturn(mock(Location.class));
+                Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+                when(player.teleport(any(Location.class))).thenReturn(false);
+                WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("world");
+                settings.setDisplayName("&cArena");
+                settings.setPostTeleportCommands("say hi");
+                mockQueryReturning(settings);
+
+                assertThat(worldService.teleportToWorld(player, "world")).isFalse();
+
+                assertThat(worldService.canTeleport(player.getUniqueId())).isTrue();
+                bukkit.verify(() -> Bukkit.dispatchCommand(any(), anyString()), never());
+                var sent = ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
+                verify(player).sendMessage(sent.capture());
+                assertThat(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                        .serialize(sent.getValue())).isEqualTo("You could not be teleported to world Arena.");
             }
         }
 
@@ -582,6 +628,7 @@ class WorldServiceTest {
                         World.Environment.NORMAL, WorldType.NORMAL, null);
 
                 assertThat(result).isEqualTo(WorldService.CreateResult.FAILED);
+                verifyCreationWarning("Cannot create world existing: a world with this name is already loaded");
             }
         }
 
@@ -597,7 +644,12 @@ class WorldServiceTest {
                         World.Environment.NORMAL, WorldType.NORMAL, true, "123");
 
                 assertThat(result).isNull();
+                verifyCreationWarning("Cannot create world existing: a world with this name is already loaded");
             }
+        }
+
+        private void verifyCreationWarning(String line) {
+            verify(UltiWorldsTestHelper.getMockLogger()).warn(any(java.io.IOException.class), eq(line));
         }
 
         @Test
@@ -609,6 +661,7 @@ class WorldServiceTest {
 
                 assertThat(result).isEqualTo(WorldService.CreateResult.FAILED);
                 bukkit.verify(() -> Bukkit.getWorld(anyString()), never());
+                verifyCreationWarning("Cannot create world bad/name: invalid world name");
             }
         }
 
@@ -621,6 +674,7 @@ class WorldServiceTest {
 
                 assertThat(result).isNull();
                 bukkit.verify(() -> Bukkit.getWorld(anyString()), never());
+                verifyCreationWarning("Cannot create world bad/name: invalid world name");
             }
         }
     }

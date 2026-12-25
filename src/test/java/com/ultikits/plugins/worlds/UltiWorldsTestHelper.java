@@ -182,6 +182,7 @@ public final class UltiWorldsTestHelper {
         Location location = new Location(world, 100.5, 64.0, -200.5);
         lenient().when(player.getLocation()).thenReturn(location);
         lenient().when(player.getWorld()).thenReturn(world);
+        lenient().when(player.teleport(any(Location.class))).thenReturn(true);
 
         PlayerInventory inventory = mock(PlayerInventory.class);
         lenient().when(inventory.getContents()).thenReturn(new ItemStack[36]);

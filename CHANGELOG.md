@@ -5,6 +5,48 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- The comments of `tp_to_world.enabled` and `world_spawn.use_spawn_location` in `config/worlds.yml` now describe what the
+  options do: the first turns only `/world tp` on or off, not the world list; the second chooses between the position saved
+  by `/world setspawn` and the world's own spawn point. Comments that the module wrote earlier are updated at the next start
+  (UltiKits/UltiWorlds#149, UltiKits/UltiWorlds#150).
+- `config/worlds.yml` 中 `tp_to_world.enabled` 和 `world_spawn.use_spawn_location` 的注释改为说明实际作用：前者只开关
+  `/world tp` 命令，不影响世界列表；后者决定使用 `/world setspawn` 保存的位置，还是世界自身的出生点。模块以前写入的注释会在
+  下次启动时更新（UltiKits/UltiWorlds#149、UltiKits/UltiWorlds#150）。
+
+### Fixed
+
+- A teleport that another plugin cancels is no longer reported as a success. The player is told that the teleport failed, no
+  cooldown starts and the world's post-teleport commands do not run. The creation wizard no longer claims an arrival either
+  (UltiKits/UltiWorlds#140).
+- 传送被其他插件取消时不再提示成功：玩家会收到传送失败的提示，不进入冷却，也不执行该世界的传送后命令。创建向导也不再误报已传送
+  （UltiKits/UltiWorlds#140）。
+- Explosion protection now also covers beds and respawn anchors (UltiKits/UltiWorlds#141).
+- 爆炸保护现在也覆盖床和重生锚（UltiKits/UltiWorlds#141）。
+- A spawn saved by `/world setspawn` at X = 0 is no longer ignored. Spawns saved earlier work without running the command
+  again (UltiKits/UltiWorlds#142).
+- 用 `/world setspawn` 在 X = 0 处保存的出生点不再被忽略，以前保存的无需重新设置（UltiKits/UltiWorlds#142）。
+- Admin commands refused for lack of permission now say so and name the missing permission, instead of "You don't have
+  permission to enter this world!" (UltiKits/UltiWorlds#143).
+- 没有权限使用管理命令时，提示改为说明不能使用该命令并列出缺少的权限，不再提示“你没有权限进入此世界！”（UltiKits/UltiWorlds#143）。
+- When `/world create` or the creation wizard fails, the console logs the reason (UltiKits/UltiWorlds#144).
+- `/world create` 或创建向导失败时，控制台会记录原因（UltiKits/UltiWorlds#144）。
+- Chat shows the `&` colour codes of a world's display name as colours, as the world list window does. The colours end with
+  the name (UltiKits/UltiWorlds#145).
+- 聊天中的世界显示名称会像世界列表窗口一样把 `&` 颜色代码显示为颜色，且颜色只作用于名称本身（UltiKits/UltiWorlds#145）。
+- The error for a `shared_worlds` entry without a valid ID now also explains what to write for a new group
+  (UltiKits/UltiWorlds#146).
+- `shared_worlds` 条目缺少有效标识时，错误信息现在也说明新增的组应该怎么写（UltiKits/UltiWorlds#146）。
+- Players who enter a world whose inventory switching is disabled are told that their inventory was not switched
+  (UltiKits/UltiWorlds#147).
+- 玩家进入已停用背包切换的世界时，会收到背包未切换的提示（UltiKits/UltiWorlds#147）。
+- The wizard's seed prompt no longer suggests an empty answer, which chat does not send. Type `random` for a random seed
+  (UltiKits/UltiWorlds#151).
+- 创建向导的种子提示不再建议留空，因为聊天无法发送空消息；输入 `random` 使用随机种子（UltiKits/UltiWorlds#151）。
+
 ## [4.0.0] - 2026-12-24
 
 ### Upgrade notes

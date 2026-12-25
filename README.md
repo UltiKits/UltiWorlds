@@ -106,7 +106,7 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 | `protectPlace` | true/false | 禁止放置方块 |
 | `protectInteract` | true/false | 禁止交互 |
 | `protectExplosion` | true/false | 禁止爆炸破坏 |
-| `displayname` | 文本 | 显示名称 |
+| `displayname` | 文本 | 显示名称，可用 `&` 颜色代码 |
 | `description` | 文本 | 世界描述 |
 | `icon` | Material | GUI 图标 |
 
@@ -135,7 +135,7 @@ auto_unload:
 
 # 传送配置
 tp_to_world:
-  enabled: true
+  enabled: true            # 只开关 /world tp 命令，不影响从世界列表传送 / Only /world tp, not the world list
   permission_per_world: false
   cooldown: 10
 
@@ -182,7 +182,7 @@ world_isolation:
 - **已迁移但未记录的世界不会自动重试。** 若日志提示既没有可验证的位置记录，也没有旧版同级存档，请停服并保留当前存档及升级前的备份。用升级前的完整世界容器和对应的模块数据备份新建隔离副本，排除第一次失败的原因后，在副本上按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)重试并核对 UUID 与地形。不要把旧目录混放进已迁移的世界容器，也不要用 `/world create` 或 `/world delete` 修复。
 - **短暂关闭 `auto_unload.enabled` 可能不会重新计时。** 如果在两次检查之间关闭又重新打开，关闭期间仍算空置时间，最多多算一个
   `auto_unload.check_interval`。要重新计时，请让该选项至少关满一个检查间隔（#135）。
-- **请从真实路径运行服务器。** 创建、加载或导入存档时，若存档路径或上级目录经符号链接或 Windows junction（目录联接）重定向，模块的存档身份检查会拒绝，即使末级目录已不存在。移出已加载世界不遍历存档目录。
+- **请从真实路径运行服务器。** 创建、加载或导入存档时，若存档路径或上级目录经符号链接或 Windows junction（目录联接）重定向，模块的存档身份检查会拒绝，即使末级目录已不存在。控制台会写明原因和路径。移出已加载世界不遍历存档目录。
 - **首次创建世界设置时，新版本用稳定 ID 防止同名重复记录；已有记录不迁移。** 已有记录的 ID 和设置会被保留。
   升级前已经存在的同名重复行不会自动合并或删除，模块仍读取存储返回的第一行；备份数据库并人工核对这些记录，不要假定升级会修复它们。
   共享数据库的服务器应全部升级后再并发初始化此前没有设置行的世界；旧版本仍可能用随机 ID 插入重复行。
@@ -290,7 +290,7 @@ world_isolation:
 - **A migrated world without a location record cannot be retried automatically.** If the log reports neither a verified record nor a legacy sibling save, stop the server and keep both the current save and your pre-upgrade backup. Restore the complete pre-upgrade world container and corresponding module data into a separate test copy. Resolve the first failure there, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves) and verify the UUID and terrain. Do not mix an old sibling folder into the migrated container or use `/world create` or `/world delete` as a repair.
 - Turning `auto_unload.enabled` off and on again between two checks does not restart the empty time, so the time spent switched off still counts, by at most one `auto_unload.check_interval`. To restart the empty time, leave the option off for at least one full check interval (#135).
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
-- Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. Removing an already loaded world does not traverse its directory.
+- Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. The console logs the reason and the path. Removing an already loaded world does not traverse its directory.
 - A recovery copy (`recovery/<UUID>`) holds what the player carried. Any other row of that player in `ulti_world_inventory`, for any group or another recovery copy, can hold the same items. Compare all of them before returning anything, and give back only what no other row holds.
 - After a `separate_*` option is turned on again, players keep what they carry until they next change groups. It is then saved to the group it belonged to before the option was turned off. This needs a record made while the option is on: for players who have not joined with this version before the option is turned off, back up the inventory database first, because items can still be duplicated or overwritten (#133). If nobody can enter that group any more, because its world was deleted or the groups were changed, the contents become a recovery copy and the player and the console are given its key.
 - Rolling back to 3.0.0, playing, and upgrading again overwrites the saved inventory of a group. 3.0.0 does not update the ownership records in the player data, so after the second upgrade the module saves what the player carries to the wrong group. Before upgrading, back up the inventory database, the player data (`playerdata`) and `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml` together, and restore all three when you roll back. Do not only swap the JAR (#133). With isolation on, 4.0.0 rewrites `worlds.yml` and puts an ID such as `group_0=` before each group; with the rewritten file, 3.0.0 takes the first world of each group out of the group.

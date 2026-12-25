@@ -113,6 +113,45 @@ class InventoryIsolationServiceTest {
         assertThat(saved.getAllValues()).extracting(WorldInventory::getWorldGroup).containsExactly("group/group_0", "hub");
     }
 
+    private static List<String> chat(Player player) {
+        var sent = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
+        verify(player, atLeast(0)).sendMessage(sent.capture());
+        return sent.getAllValues().stream()
+                .map(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()::serialize).toList();
+    }
+
+    private static final String NOT_SWITCHED = "Your inventory could not be switched. You kept your items. "
+            + "Return to your original world or contact an administrator.";
+
+    @Test
+    void enteringAWorldWithSwitchingDisabledTellsThePlayerOncePerVisit() {
+        startIsolation("group_0=a,b", "creative_world");
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        mockQueryReturning(null);
+
+        service.onWorldChange(player, world("a"), world("creative_world"));
+        assertThat(chat(player)).containsExactly(NOT_SWITCHED);
+        service.saveInventory(player, "creative_world");
+        assertThat(chat(player)).hasSize(1);
+        service.onWorldChange(player, world("creative_world"), world("b"));
+        assertThat(chat(player)).hasSize(1);
+        service.onWorldChange(player, world("b"), world("creative_world"));
+        assertThat(chat(player)).containsExactly(NOT_SWITCHED, NOT_SWITCHED);
+    }
+
+    @Test
+    void joiningInAWorldWithSwitchingDisabledStaysSilentUntilLeavingIt() {
+        startIsolation("group_0=a,b", "creative_world");
+        Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        World creative = world("creative_world");
+        when(player.getWorld()).thenReturn(creative);
+
+        service.onJoin(player);
+        assertThat(chat(player)).isEmpty();
+        service.onWorldChange(player, creative, world("a"));
+        assertThat(chat(player)).containsExactly(NOT_SWITCHED);
+    }
+
     @Test
     void failedTransferThroughBlockedWorld() {
         startIsolation("group_0=a,b", "c,d");

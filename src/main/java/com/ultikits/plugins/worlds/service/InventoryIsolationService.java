@@ -785,6 +785,8 @@ public class InventoryIsolationService {
                 data.set(INVENTORY_ORIGIN, PersistentDataType.STRING, origin);
                 if (!isBlocked(origin)) detourEntityIds.put(player, player.getEntityId());
             }
+            // Joining passes the same world twice: nothing was to be switched then.
+            if (!from.equals(to)) tellNotSwitched(player);
             return TransitionResult.FAILED;
         }
         String previous = inventoryKey(origin);
@@ -888,12 +890,16 @@ public class InventoryIsolationService {
         plugin.getLogger().error(WorldText.plain(messages, messages.key("worlds.log.inventory.transition_failed"),
                 Arg.string("player", player.getName()), Arg.string("source", source),
                 Arg.string("target", target), Arg.string("reason", failure.toString())), failure);
-        if (data.has(RECOVERY)) {
+        tellNotSwitched(player);
+        return TransitionResult.FAILED;
+    }
+
+    private void tellNotSwitched(Player player) {
+        if (player.getPersistentDataContainer().has(RECOVERY)) {
             messages.send(player, messages.key("worlds.inventory.recovery_required"));
         } else {
             messages.send(player, messages.key("worlds.inventory.transition_failed"));
         }
-        return TransitionResult.FAILED;
     }
 
     private TransitionResult complete(Player player, String target, Set<Part> loaded) {
