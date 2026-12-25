@@ -14,6 +14,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
+import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -349,8 +350,10 @@ public final class WorldsPaperProbe extends JavaPlugin {
         logArrival(what + ", at " + (place == null ? null : place.toVector()), start);
         require(place != null && !place.equals(wanted) && place.distance(wanted) <= reach, what + " is replaced, by " + place);
         require(near.invoke(null, world, place) == place, what + " is replaced by a harmless place");
-        require(place.getBlock().isPassable() && place.clone().add(0, 1, 0).getBlock().isPassable(), what + " leaves room to stand");
-        require(place.getBlock().getRelative(BlockFace.DOWN).isSolid(), what + " leaves ground to stand on");
+        // On soul sand or mud the feet are a little below the top of the block they stand on.
+        Block room = place.clone().add(0, 0.5, 0).getBlock();
+        require(room.isPassable() && room.getRelative(BlockFace.UP).isPassable(), what + " leaves room to stand");
+        require(room.getRelative(BlockFace.DOWN).isSolid(), what + " leaves ground to stand on");
     }
 
     private void logArrival(String what, long start) {
