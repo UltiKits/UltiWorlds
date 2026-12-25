@@ -34,6 +34,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 没有权限使用管理命令时，提示改为说明不能使用该命令并列出缺少的权限，不再提示“你没有权限进入此世界！”（UltiKits/UltiWorlds#143）。
 - When `/world create` or the creation wizard fails, the console logs the reason (UltiKits/UltiWorlds#144).
 - `/world create` 或创建向导失败时，控制台会记录原因（UltiKits/UltiWorlds#144）。
+- The message `worlds.wizard.error` no longer has the `<error>` argument. If you customised this message, remove `<error>`
+  from it, or players see it as plain text.
+- 消息 `worlds.wizard.error` 不再提供 `<error>` 参数。如果自定义过这条文案，请删掉其中的 `<error>`，否则玩家会看到这段原文。
+- Correction to the 4.0.0 upgrade notes: the player data to back up is in `players/data` in the main world folder. Only the
+  older layout uses `playerdata`. If both exist, back up both. The README now names both.
+- 更正 4.0.0 的升级说明：需要备份的玩家数据在主世界文件夹下的 `players/data`，只有旧布局才用 `playerdata`；两个都在就都备份。
+  README 现在写明了两个位置。
 - Chat shows the `&` colour codes of a world's display name as colours, as the world list window does. The colours end with
   the name (UltiKits/UltiWorlds#145).
 - 聊天中的世界显示名称会像世界列表窗口一样把 `&` 颜色代码显示为颜色，且颜色只作用于名称本身（UltiKits/UltiWorlds#145）。
