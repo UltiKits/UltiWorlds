@@ -3,6 +3,7 @@ package com.ultikits.plugins.worlds.conversation;
 import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.WorldService;
+import com.ultikits.plugins.worlds.testsupport.BlockWorld;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
@@ -14,9 +15,11 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldType;
 import org.bukkit.entity.Player;
+import org.bukkit.util.Vector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -231,6 +234,46 @@ class WorldCreateWizardDispatchTest {
         assertThat(replies).hasSize(2);
         assertThat(replies.getFirst()).startsWith(created);
         assertThat(replies.getLast()).isEqualTo("You could not be teleported to world Wizard_Test.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,World Wizard_Test has been created!", "true,Opened the existing save for world Wizard_Test."})
+    void aWorldWithoutASafePlaceIsReportedAndThePlayerStays(boolean openedExisting, String created, ServerMock server) {
+        begin(server);
+        enterOptions();
+        creation.openedExisting = openedExisting;
+        creation.result = lavaWorld();
+        player.acceptConversationInput("yes");
+        drain();
+        time.advanceTicks(1);
+
+        assertThat(player.getWorld()).isSameAs(origin);
+        List<String> replies = drain();
+        assertThat(replies).hasSize(2);
+        assertThat(replies.getFirst()).startsWith(created);
+        assertThat(replies.getLast()).isEqualTo("World Wizard_Test has no safe place to arrive near its spawn point, so "
+                + "you were not teleported. An administrator can enter it in creative or spectator mode and run "
+                + "/world setspawn.");
+    }
+
+    @Test
+    void thePlayerArrivesBesideASpawnInLava(ServerMock server) {
+        begin(server);
+        enterOptions();
+        creation.result = lavaWorld().put(3, 31, 0, Material.NETHERRACK);
+        player.acceptConversationInput("yes");
+        drain();
+        time.advanceTicks(1);
+
+        assertThat(player.getLocation().toVector()).isEqualTo(new Vector(3.5, 32, 0.5));
+        assertReply("success", Arg.string("world", "Wizard_Test"));
+    }
+
+    private static BlockWorld lavaWorld() {
+        BlockWorld world = new BlockWorld("wizard-lava", World.Environment.NETHER)
+                .fill(-20, 30, -20, 20, 31, 20, Material.LAVA);
+        world.setSpawnLocation(0, 31, 0);
+        return world;
     }
 
     @Test

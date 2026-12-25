@@ -169,6 +169,8 @@ public final class UltiWorldsTestHelper {
         }).when(player).forEachAudience(any());
         lenient().when(player.getName()).thenReturn(name);
         lenient().when(player.getUniqueId()).thenReturn(uuid);
+        // A mocked world has no blocks to look for a safe place in; ArrivalSafetyTest covers survival players.
+        lenient().when(player.getGameMode()).thenReturn(org.bukkit.GameMode.CREATIVE);
         lenient().when(player.getLevel()).thenReturn(30);
         lenient().when(player.getExp()).thenReturn(0.5f);
         lenient().when(player.hasPermission(anyString())).thenReturn(true);

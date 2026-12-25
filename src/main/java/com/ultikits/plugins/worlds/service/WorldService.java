@@ -492,8 +492,13 @@ public class WorldService {
         }
 
         Component displayName = LegacyConfigText.displayName(settings, worldName);
+        Location destination = resolveDestination(player, world, settings);
+        if (destination == null) {
+            messages.send(player, messages.key("worlds.error.no_safe_place"), Arg.component("world", displayName));
+            return false;
+        }
         // Another plugin can cancel the teleport (UltiKits/UltiWorlds#140).
-        if (!player.teleport(resolveDestination(world, settings))) {
+        if (!player.teleport(destination)) {
             messages.send(player, messages.key("worlds.error.teleport_failed"), Arg.component("world", displayName));
             return false;
         }
@@ -530,13 +535,28 @@ public class WorldService {
         return true;
     }
 
-    private Location resolveDestination(World world, WorldSettings settings) {
+    private Location resolveDestination(Player player, World world, WorldSettings settings) {
         if (config.isUseSpawnLocation() && settings.hasStoredSpawn()) {
             return new Location(world,
                 settings.getSpawnX(), settings.getSpawnY(), settings.getSpawnZ(),
                 settings.getSpawnYaw(), settings.getSpawnPitch());
         }
-        return world.getSpawnLocation();
+        return arrivalAtSpawn(player, world);
+    }
+
+    /**
+     * Where a player arrives who is sent to a world's own spawn point: the point itself, or the nearest safe place if
+     * a player would be hurt there (UltiKits/UltiWorlds#158). Players in creative or spectator mode always get the point.
+     *
+     * @return the place, or {@code null} if a player would be hurt and there is no safe place nearby
+     */
+    public Location arrivalAtSpawn(Player player, World world) {
+        Location spawn = world.getSpawnLocation();
+        return canBeHurt(player) ? SafeArrival.near(world, spawn) : spawn;
+    }
+
+    private static boolean canBeHurt(Player player) {
+        return player.getGameMode() != GameMode.CREATIVE && player.getGameMode() != GameMode.SPECTATOR;
     }
 
     private void sendDescription(Player player, Component displayName, WorldSettings settings) {
@@ -950,8 +970,9 @@ public class WorldService {
     }
 
     /**
-     * Moves every player out of a world, to the default world. This module's own teleport check lets
-     * these moves pass (UltiKits/UltiWorlds#148); another plugin can still stop them.
+     * Moves every player out of a world, to the spawn point of the default world or the nearest safe place around it.
+     * This module's own teleport check lets these moves pass (UltiKits/UltiWorlds#148); another plugin can still stop
+     * them.
      *
      * @param arrived     sent to each player who has left the world
      * @param playersLeft receives a line with the number of players still inside, if there are any
@@ -963,10 +984,20 @@ public class WorldService {
             defaultWorld = Bukkit.getWorlds().get(0);
         }
         int left = 0;
+        Location spawn = defaultWorld.getSpawnLocation();
+        Location safePlace = null;
         for (Player player : world.getPlayers()) {
+            Location destination = spawn;
+            if (canBeHurt(player)) {
+                if (safePlace == null) {
+                    // These players have to leave: without a safe place they still go to the spawn point.
+                    safePlace = Objects.requireNonNullElse(SafeArrival.near(defaultWorld, spawn), spawn);
+                }
+                destination = safePlace;
+            }
             currentMove = new MoveOut(player, world, defaultWorld);
             try {
-                player.teleport(defaultWorld.getSpawnLocation());
+                player.teleport(destination);
             } finally {
                 currentMove = null;
             }
