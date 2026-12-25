@@ -103,6 +103,7 @@ class UltiWorldsLanguageCatalogueTest {
                     "worlds.log.storage.reason.dimension_identity_mismatch", "worlds.log.storage.reason.no_record",
                     "worlds.log.storage.reason.invalid_name", "worlds.log.storage.reason.no_verified_world",
                     "worlds.log.storage.reason.canonical_name_protected", "worlds.log.storage.reason.unload_refused",
+                    "worlds.log.storage.reason.players_left",
                     "worlds.log.storage.reason.already_loaded", "worlds.log.storage.reason.sibling_exists",
                     "worlds.log.storage.reason.other_environment", "worlds.log.storage.reason.paper_create_refused",
                     "worlds.log.storage.reason.paper_create_failed"),

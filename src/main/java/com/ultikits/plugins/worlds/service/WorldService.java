@@ -79,6 +79,12 @@ public class WorldService {
     // Empty world timer (tracks how long a world has been empty)
     private final Map<String, Long> emptyWorldTimers = new ConcurrentHashMap<>();
 
+    /** The move {@link #movePlayersOut} is making right now, or {@code null}. Used on the server thread only. */
+    private MoveOut currentMove;
+
+    private record MoveOut(Player player, World from, World to) {
+    }
+
     // The time limit and the deletion record both /world delete confirmations follow
     // (UltiKits/UltiWorlds#19); every deletion below voids earlier confirmations before it starts.
     private DeleteConfirmationWindow deleteConfirmationWindow = new DeleteConfirmationWindow();
@@ -944,39 +950,86 @@ public class WorldService {
     }
 
     /**
+     * Moves every player out of a world, to the default world. This module's own teleport check lets
+     * these moves pass (UltiKits/UltiWorlds#148); another plugin can still stop them.
+     *
+     * @param arrived     sent to each player who has left the world
+     * @param playersLeft receives a line with the number of players still inside, if there are any
+     * @return whether nobody is left inside
+     */
+    public boolean movePlayersOut(World world, Text arrived, Consumer<Text> playersLeft) {
+        World defaultWorld = Bukkit.getWorld(config.getDefaultWorld());
+        if (defaultWorld == null) {
+            defaultWorld = Bukkit.getWorlds().get(0);
+        }
+        int left = 0;
+        for (Player player : world.getPlayers()) {
+            currentMove = new MoveOut(player, world, defaultWorld);
+            try {
+                player.teleport(defaultWorld.getSpawnLocation());
+            } finally {
+                currentMove = null;
+            }
+            // Where the player is now, not what teleport returned: another plugin can also redirect the move.
+            if (world.equals(player.getWorld())) {
+                left++;
+            } else {
+                messages.send(player, arrived);
+            }
+        }
+        if (left > 0) {
+            playersLeft.accept(Text.of(messages.key("worlds.error.players_left"),
+                    Arg.string("count", String.valueOf(left)), Arg.string("world", world.getName())));
+        }
+        return left == 0;
+    }
+
+    /**
+     * Whether this teleport is the move {@link #movePlayersOut} is making right now. Answers
+     * {@code true} at most once for each move, so no other teleport can use its exemption.
+     */
+    public boolean claimMoveOut(Player player, World from, World to) {
+        if (!new MoveOut(player, from, to).equals(currentMove)) {
+            return false;
+        }
+        currentMove = null;
+        return true;
+    }
+
+    /**
      * Unload a world.
      *
      */
     public boolean unloadWorld(String name, boolean save) {
+        return unloadWorld(name, save, line -> { });
+    }
+
+    /**
+     * Unload a world. {@code playersLeft} is as in {@link #movePlayersOut}.
+     */
+    public boolean unloadWorld(String name, boolean save, Consumer<Text> playersLeft) {
         World world = Bukkit.getWorld(name);
         if (world == null) {
             return false;
         }
 
         rememberWorld(world);
-        return unloadWorld(world, save);
+        return moveOutForUnload(world, playersLeft) && Bukkit.unloadWorld(world, save);
     }
 
-    private boolean unloadWorld(World world, boolean save) {
-
-        // Move players to default world first
-        World defaultWorld = Bukkit.getWorld(config.getDefaultWorld());
-        if (defaultWorld == null) {
-            defaultWorld = Bukkit.getWorlds().get(0);
-        }
-        
-        for (Player player : world.getPlayers()) {
-            player.teleport(defaultWorld.getSpawnLocation());
-            messages.send(player, messages.key("worlds.success.world_unloading_tp"));
-        }
-        
-        return Bukkit.unloadWorld(world, save);
+    private boolean moveOutForUnload(World world, Consumer<Text> playersLeft) {
+        return movePlayersOut(world, Text.of(messages.key("worlds.success.world_unloading_tp")), playersLeft);
     }
     
     /**
      * Save, unload and remove the world from this module's management, leaving its save in place.
      */
     public Optional<Text> deleteWorld(String name) {
+        return deleteWorld(name, line -> { });
+    }
+
+    /** {@link #deleteWorld(String)}; {@code playersLeft} is as in {@link #movePlayersOut}. */
+    public Optional<Text> deleteWorld(String name, Consumer<Text> playersLeft) {
         if (!isFilesystemSafeWorldName(name)) {
             return refuseDeletion(name, "invalid_name");
         }
@@ -1002,7 +1055,10 @@ public class WorldService {
                     || NamespacedKey.minecraft("the_end").equals(key)) {
                 return refuseDeletion(canonicalName, "canonical_name_protected");
             }
-            if (!unloadWorld(world, true)) {
+            if (!moveOutForUnload(world, playersLeft)) {
+                return refuseDeletion(canonicalName, "players_left");
+            }
+            if (!Bukkit.unloadWorld(world, true)) {
                 return refuseDeletion(canonicalName, "unload_refused");
             }
             return finishRemovingWorld(canonicalName, directory);

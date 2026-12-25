@@ -236,6 +236,9 @@ public class WorldListener implements Listener {
         if (event.getFrom().getWorld() == toWorld) return;
         
         Player player = event.getPlayer();
+        // The module itself is moving this player out of a world (UltiKits/UltiWorlds#148).
+        if (worldService.claimMoveOut(player, event.getFrom().getWorld(), toWorld)) return;
+
         if (!worldService.canEnterWorld(player, toWorld.getName())) {
             event.setCancelled(true);
             
