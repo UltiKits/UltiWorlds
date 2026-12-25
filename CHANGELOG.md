@@ -5,6 +5,46 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [4.0.3] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.1 or 4.0.2, replace the module JAR and restart the server; no
+configuration or data has to be changed. When updating from a version before 4.0.1, first read each of these changelog
+sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#401---2026-12-25)
+
+Where those sections ask you to back up or restore, follow the [backup steps in the README](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/README.md#backup): stop the
+server first, and include every place where the module keeps data.
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.1 或 4.0.2 升级时，替换模块 JAR 并重启服务器即可，不需要改配置或数据。从 4.0.1 以前的版本升级时，
+请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/CHANGELOG.md#401---2026-12-25)
+
+这些章节要求备份或还原时，请按 [README 的备份步骤](https://github.com/UltiKits/UltiWorlds/blob/v4.0.3/README.md#备份)操作：先停服，并包含模块存放数据的每个位置。
+
+### Fixed
+
+- Players are no longer sent into lava, fire or solid blocks, or above a deep drop, when a world's own spawn point is such a
+  place, which is common in Nether worlds. They now arrive at the nearest safe place within 16 blocks. This covers `/world tp`,
+  the world list, the creation wizard, and players moved to the default world by `/world block`, `/world unload` and
+  `/world delete`. A spawn point that does not hurt is used unchanged, and so is a spawn saved with `/world setspawn`. Players in
+  creative or spectator mode still go straight to the spawn point (UltiKits/UltiWorlds#158).
+- 世界自身的出生点在岩浆、火、实心方块里或高处时（下界世界很常见），玩家不再被直接送过去受伤，而是到达 16 格内最近的安全位置。
+  `/world tp`、世界列表、创建向导，以及 `/world block`、`/world unload` 和 `/world delete` 把玩家移到默认世界时都是如此。不会伤人的出生点
+  和用 `/world setspawn` 保存的出生点照旧使用，坐标不变。创造和旁观模式的玩家仍直接到达出生点（UltiKits/UltiWorlds#158）。
+- If there is no safe place nearby, the player is not teleported and is told that an administrator can set a spawn with
+  `/world setspawn`; no cooldown starts and no post-teleport command runs. Players who have to leave a world that is being
+  blocked, unloaded or removed are still sent to the spawn point of the default world (UltiKits/UltiWorlds#158).
+- 附近找不到安全位置时不传送，并提示管理员可以用 `/world setspawn` 设置出生点；不开始冷却，也不执行传送后命令。因世界被封锁、卸载或
+  移出管理而必须离开的玩家，仍会被送到默认世界的出生点（UltiKits/UltiWorlds#158）。
+
 ## [4.0.2] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.1, replace the module JAR and restart the server; no

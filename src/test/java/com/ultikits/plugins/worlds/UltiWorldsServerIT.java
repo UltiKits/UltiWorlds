@@ -59,6 +59,14 @@ class UltiWorldsServerIT {
     }
 
     @Test
+    void harmfulArrivalPointsAreReplacedOnTheRealServer(RealServer server) throws IOException, InterruptedException {
+        assertThat(server.console("worldspaperprobe arrival")).isEqualTo("WorldProbe scheduled arrival");
+        String log = waitForProbe(server, "arrival");
+        server.assertNoErrors();
+        assertThat(log).contains("WorldProbe arrival=verified");
+    }
+
+    @Test
     void localConsoleHelpAndPlayerOnlyRejections(RealServer server) throws IOException, InterruptedException {
         assertThat(server.console("worldspaperprobe console")).isEqualTo("WorldProbe scheduled console");
         String log = waitForProbe(server, "console");

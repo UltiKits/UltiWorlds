@@ -8,6 +8,7 @@ import com.ultikits.ultitools.text.Text;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldType;
 import org.bukkit.conversations.*;
@@ -326,12 +327,12 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
                     var creation = worldService.createWorld(worldName, env, type, structures, seed);
                     if (creation != null) {
                         Arg world = Arg.string("world", worldName);
-                        boolean arrived = !(context.getForWhom() instanceof Player player)
-                                || player.teleport(creation.world().getSpawnLocation());
+                        String refusal = context.getForWhom() instanceof Player player
+                                ? sendToSpawn(player, creation.world()) : null;
                         send(context, creation.openedExisting() ? "wizard.opened_existing"
-                                : arrived ? "wizard.success" : "world.create.success", world);
-                        if (!arrived) {
-                            send(context, "error.teleport_failed", world);
+                                : refusal == null ? "wizard.success" : "world.create.success", world);
+                        if (refusal != null) {
+                            send(context, refusal, world);
                         }
                     } else {
                         send(context, "wizard.failed", Arg.string("world", worldName));
@@ -343,6 +344,15 @@ public class WorldCreateConversation implements ConversationAbandonedListener {
             });
             
             return Prompt.END_OF_CONVERSATION;
+        }
+
+        /** @return the key of the message that says why the player did not arrive, or {@code null} */
+        private String sendToSpawn(Player player, World world) {
+            Location arrival = worldService.arrivalAtSpawn(player, world);
+            if (arrival == null) {
+                return "error.no_safe_place";
+            }
+            return player.teleport(arrival) ? null : "error.teleport_failed";
         }
     }
     

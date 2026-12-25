@@ -8,10 +8,14 @@ import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.WorldCreator;
 import org.bukkit.WorldType;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -21,6 +25,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +33,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
@@ -74,7 +80,7 @@ public final class WorldsPaperProbe extends JavaPlugin {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
-        if (arguments.length != 1 || !List.of("storage", "console", "startup").contains(arguments[0])) {
+        if (arguments.length != 1 || !List.of("storage", "console", "startup", "arrival").contains(arguments[0])) {
             return false;
         }
         String operation = arguments[0];
@@ -94,6 +100,9 @@ public final class WorldsPaperProbe extends JavaPlugin {
                 verifyLegacyInventory();
                 verifyWorldStorage(false);
                 getLogger().info("WorldProbe storage=verified inventory=verified legacy-explicit-load=verified");
+            } else if (operation.equals("arrival")) {
+                verifyArrival();
+                getLogger().info("WorldProbe arrival=verified");
             } else {
                 verifyWorldStorage(true);
                 getLogger().info("WorldProbe legacy-startup=verified");
@@ -252,6 +261,103 @@ public final class WorldsPaperProbe extends JavaPlugin {
                 name + " preserves the environment and UUID");
         require(world.getWorldPath().toAbsolutePath().normalize().equals(path), name + " Paper reports the dimension directory");
         require(world.getBlockAt(0, 90, 0).getType() == Material.DIAMOND_BLOCK, name + " preserves the saved marker block");
+    }
+
+    /** The collision shapes, fluids and chunk loading of the real server; the unit tests can only imitate them. */
+    private void verifyArrival() throws ReflectiveOperationException {
+        var module = ((UltiTools) getServer().getPluginManager().getPlugin("UltiTools")).getPluginManager().getPluginList()
+                .stream().filter(candidate -> "UltiWorlds".equals(candidate.getPluginName())).findFirst().orElseThrow();
+        Method near = module.getClass().getClassLoader().loadClass("com.ultikits.plugins.worlds.service.SafeArrival")
+                .getDeclaredMethod("near", World.class, Location.class);
+        near.setAccessible(true);
+        World built = new WorldCreator("probe_arrival").type(WorldType.FLAT).generateStructures(false).createWorld();
+        for (Material harmless : List.of(Material.AIR, Material.WATER, Material.STONE_SLAB, Material.OAK_STAIRS,
+                Material.WHITE_CARPET, Material.SNOW, Material.SHORT_GRASS)) {
+            Location wanted = floor(built, harmless, Material.STONE);
+            require(near.invoke(null, built, wanted) == wanted, harmless + " at the feet is kept");
+        }
+        for (Material floor : List.of(Material.STONE_SLAB, Material.SOUL_SAND, Material.DIRT_PATH, Material.GLASS)) {
+            Location wanted = floor(built, Material.AIR, floor);
+            require(near.invoke(null, built, wanted) == wanted, floor + " below is kept");
+        }
+        for (Material harmful : List.of(Material.LAVA, Material.FIRE, Material.CAMPFIRE, Material.CACTUS,
+                Material.POWDER_SNOW, Material.STONE)) {
+            requireMoved(near, built, floor(built, harmful, Material.STONE), 6, harmful + " at the feet");
+        }
+        requireMoved(near, built, floor(built, Material.AIR, Material.MAGMA_BLOCK), 6, "magma below");
+        Location beside = floor(built, Material.AIR, Material.STONE);
+        built.getBlockAt(1, 100, 0).setType(Material.LAVA, false);
+        requireMoved(near, built, beside, 6, "lava beside the feet");
+        for (Material shore : List.of(Material.SOUL_SAND, Material.MUD)) {
+            Location wanted = floor(built, Material.AIR, shore);
+            built.getBlockAt(0, 99, -1).setType(Material.LAVA, false);
+            built.getBlockAt(0, 99, 0).setType(Material.LAVA, false);
+            requireMoved(near, built, wanted, 6, shore + " shore of a lava lake");
+        }
+        Location underLeaves = floor(built, Material.AIR, Material.STONE);
+        built.getBlockAt(-1, 101, -1).setType(Material.OAK_LEAVES, false);
+        require(near.invoke(null, built, underLeaves) == underLeaves, "leaves at the eyes are kept");
+        built.getBlockAt(-1, 101, -1).setType(Material.GLOWSTONE, false);
+        requireMoved(near, built, underLeaves, 6, "glowstone at the eyes");
+        built.getBlockAt(-1, 101, -1).setType(Material.AIR, false);
+        Location above = floor(built, Material.AIR, Material.AIR);
+        requireMoved(near, built, above, 6, "a deep fall");
+        Bukkit.unloadWorld(built, false);
+
+        for (long seed : new long[]{1002, 1003}) {
+            World nether = new WorldCreator("probe_arrival_" + seed).environment(World.Environment.NETHER).seed(seed).createWorld();
+            Location spawn = nether.getSpawnLocation();
+            require(spawn.getBlock().getType().isOccluding(), "the spawn point of seed " + seed + " is inside solid blocks");
+            requireMoved(near, nether, spawn, 28, "nether spawn of seed " + seed);
+            requireMoved(near, nether, spawn, 28, "nether spawn of seed " + seed + " again");
+            Bukkit.unloadWorld(nether, false);
+        }
+        World valley = new WorldCreator("probe_arrival_4242").environment(World.Environment.NETHER).seed(4242).createWorld();
+        requireMoved(near, valley, new Location(valley, -80, 32, 960), 28, "natural soul sand shore");
+        Bukkit.unloadWorld(valley, false);
+        for (World.Environment environment : List.of(World.Environment.NETHER, World.Environment.NORMAL, World.Environment.THE_END)) {
+            // Every place in reach is outside the border, so all nine chunks are read and every place in them is looked at.
+            World closed = new WorldCreator("probe_arrival_" + environment.name().toLowerCase(Locale.ROOT))
+                    .environment(environment).seed(1004).createWorld();
+            closed.getWorldBorder().setCenter(100_000, 100_000);
+            closed.getWorldBorder().setSize(10);
+            Location wanted = new Location(closed, 1000, closed.getMinHeight() + 1.0, 1000);
+            for (String when : List.of("generated on the way", "loaded")) {
+                long start = System.nanoTime();
+                require(near.invoke(null, closed, wanted) == null, "no place outside the border of " + closed.getName());
+                logArrival("nine chunks of " + environment + ", " + when + ", without a place", start);
+            }
+            Bukkit.unloadWorld(closed, false);
+        }
+    }
+
+    /** A platform with the wanted place in its middle, where four blocks meet. */
+    private static Location floor(World world, Material feet, Material floor) {
+        for (int x = -6; x <= 6; x++) {
+            for (int z = -6; z <= 6; z++) {
+                boolean middle = x >= -1 && x <= 0 && z >= -1 && z <= 0;
+                boolean hole = floor == Material.AIR && Math.abs(x) < 4 && Math.abs(z) < 4;
+                world.getBlockAt(x, 99, z).setType(middle ? floor : hole ? Material.AIR : Material.STONE, false);
+                world.getBlockAt(x, 100, z).setType(middle ? feet : Material.AIR, false);
+            }
+        }
+        return new Location(world, 0, 100, 0, 90, 10);
+    }
+
+    private void requireMoved(Method near, World world, Location wanted, double reach, String what) throws ReflectiveOperationException {
+        long start = System.nanoTime();
+        Location place = (Location) near.invoke(null, world, wanted);
+        logArrival(what + ", at " + (place == null ? null : place.toVector()), start);
+        require(place != null && !place.equals(wanted) && place.distance(wanted) <= reach, what + " is replaced, by " + place);
+        require(near.invoke(null, world, place) == place, what + " is replaced by a harmless place");
+        // On soul sand or mud the feet are a little below the top of the block they stand on.
+        Block room = place.clone().add(0, 0.5, 0).getBlock();
+        require(room.isPassable() && room.getRelative(BlockFace.UP).isPassable(), what + " leaves room to stand");
+        require(room.getRelative(BlockFace.DOWN).isSolid(), what + " leaves ground to stand on");
+    }
+
+    private void logArrival(String what, long start) {
+        getLogger().info(String.format(Locale.ROOT, "WorldProbe arrival time %.1f ms: %s", (System.nanoTime() - start) / 1e6, what));
     }
 
     private void verifyLegacyInventory() throws IOException {

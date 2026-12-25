@@ -10,6 +10,7 @@ worlds.error.world_locked: "<reset><red>This world is locked and cannot be enter
 worlds.error.no_permission: "<reset><red>You don't have permission to enter this world!"
 worlds.error.no_command_permission: "<reset><red>You don't have permission to use this command! Missing permission: <permission>"
 worlds.error.teleport_failed: "<reset><red>You could not be teleported to world <world>."
+worlds.error.no_safe_place: "<reset><red>World <world> has no safe place to arrive near its spawn point, so you were not teleported. An administrator can enter it in creative or spectator mode and run /world setspawn."
 worlds.error.players_left: "<reset><red><count> player(s) could not be moved to the default world and are still in world <world>."
 worlds.error.cooldown: "<reset><red>Teleport cooldown! Please wait <time> seconds"
 worlds.error.invalid_value: "<reset><red>Invalid value!"
