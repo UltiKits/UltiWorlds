@@ -25,6 +25,7 @@ import org.bukkit.event.weather.WeatherChangeEvent;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.*;
 
@@ -619,6 +620,29 @@ class WorldListenerTest {
     @Nested
     @DisplayName("Explosion Protection Extended")
     class ExplosionProtectionExtended {
+
+        @ParameterizedTest
+        @ValueSource(booleans = {true, false})
+        @DisplayName("a bed or respawn anchor explosion follows the same protection (UltiWorlds#141)")
+        void onBlockExplode(boolean protectedWorld) {
+            World world = mock(World.class);
+            when(world.getName()).thenReturn("nether");
+            WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("nether");
+            settings.setProtectExplosion(protectedWorld);
+            when(mockWorldService.getOrCreateSettings("nether")).thenReturn(settings);
+            // The bed or anchor is already removed when the event is called.
+            Block center = mock(Block.class);
+            lenient().when(center.getType()).thenReturn(org.bukkit.Material.AIR);
+            when(center.getWorld()).thenReturn(world);
+            var blocks = new ArrayList<>(List.of(mock(Block.class), mock(Block.class)));
+            var event = new org.bukkit.event.block.BlockExplodeEvent(center, mock(org.bukkit.block.BlockState.class),
+                    blocks, 1f, org.bukkit.ExplosionResult.DESTROY);
+
+            listener.onBlockExplode(event);
+
+            assertThat(event.blockList()).hasSize(protectedWorld ? 0 : 2);
+            assertThat(event.isCancelled()).isFalse();
+        }
 
         @Test
         @DisplayName("onEntityExplode should skip when world is null")

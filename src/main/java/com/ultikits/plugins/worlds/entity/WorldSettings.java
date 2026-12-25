@@ -154,6 +154,16 @@ public class WorldSettings extends BaseDataEntity<String> {
     }
     
     /**
+     * Whether {@code /world setspawn} stored a spawn. There is no column for this, so it is read from the
+     * spawn fields: a row that never had one holds 0 in all five. A spawn stored at exactly 0/0/0 with yaw 0
+     * and pitch 0 therefore reads as not stored; players then arrive at the world's own spawn, which
+     * {@code /world setspawn} moved to that same block.
+     */
+    public boolean hasStoredSpawn() {
+        return spawnX != 0 || spawnY != 0 || spawnZ != 0 || spawnYaw != 0 || spawnPitch != 0;
+    }
+
+    /**
      * Enable all protection settings.
      */
     public void enableFullProtection() {

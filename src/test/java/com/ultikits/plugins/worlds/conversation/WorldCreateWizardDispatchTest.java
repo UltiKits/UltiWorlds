@@ -53,6 +53,9 @@ class WorldCreateWizardDispatchTest {
         UltiTools.getInstance().getConfig().set("fallback-language", "en");
         creation = (WorldCreation) service;
         creation.calls.clear();
+        creation.logged.clear();
+        creation.failure = null;
+        creation.openedExisting = false;
         target = server.addSimpleWorld("wizard-destination");
         origin = server.addSimpleWorld("wizard-origin");
         creation.result = target;
@@ -202,6 +205,47 @@ class WorldCreateWizardDispatchTest {
         assertThat(player.isConversing()).isFalse();
     }
 
+    @ParameterizedTest
+    @CsvSource({"false,World Wizard_Test has been created!", "true,Opened the existing save for world Wizard_Test."})
+    void aRefusedTeleportIsNotReportedAsAnArrival(boolean openedExisting, String created, ServerMock server) {
+        begin(server);
+        enterOptions();
+        creation.openedExisting = openedExisting;
+        var refuse = new org.bukkit.event.Listener() {
+            @org.bukkit.event.EventHandler
+            public void onTeleport(org.bukkit.event.player.PlayerTeleportEvent event) {
+                event.setCancelled(true);
+            }
+        };
+        server.getPluginManager().registerEvents(refuse, UltiTools.getInstance());
+        try {
+            player.acceptConversationInput("yes");
+            drain();
+            time.advanceTicks(1);
+        } finally {
+            org.bukkit.event.HandlerList.unregisterAll(refuse);
+        }
+
+        assertThat(player.getWorld()).isSameAs(origin);
+        List<String> replies = drain();
+        assertThat(replies).hasSize(2);
+        assertThat(replies.getFirst()).startsWith(created);
+        assertThat(replies.getLast()).isEqualTo("You could not be teleported to world Wizard_Test.");
+    }
+
+    @Test
+    void anUnexpectedErrorIsLoggedAndReported(ServerMock server) {
+        begin(server);
+        enterOptions();
+        creation.failure = new IllegalStateException("settings storage failed");
+        player.acceptConversationInput("yes");
+        assertThat(drain()).containsExactly(plain("creating"));
+        time.advanceTicks(1);
+
+        assertThat(drain()).containsExactly("Could not finish creating the world. Ask a server administrator to check the server log.");
+        assertThat(creation.logged).containsExactly(creation.failure);
+    }
+
     private List<String> begin(ServerMock server) {
         assertThat(server.dispatchCommand(player, "world wizard")).isTrue();
         assertThat(player.isConversing()).isTrue();
@@ -256,6 +300,9 @@ class WorldCreateWizardDispatchTest {
     private static final class WorldCreation extends WorldService {
         private final List<Request> calls = new ArrayList<>();
         private World result;
+        private RuntimeException failure;
+        private boolean openedExisting;
+        private final List<Throwable> logged = new ArrayList<>();
 
         @Override
         public boolean canEnterWorld(Player player, String worldName) {
@@ -268,9 +315,17 @@ class WorldCreateWizardDispatchTest {
         }
 
         @Override
+        public void logCreationError(String name, RuntimeException failure) {
+            logged.add(failure);
+        }
+
+        @Override
         public WorldCreationResult createWorld(String name, World.Environment environment, WorldType type, Boolean structures, String seed) {
             calls.add(new Request(name, environment, type, structures, seed));
-            return result == null ? null : new WorldCreationResult(result, false);
+            if (failure != null) {
+                throw failure;
+            }
+            return result == null ? null : new WorldCreationResult(result, openedExisting);
         }
     }
 }

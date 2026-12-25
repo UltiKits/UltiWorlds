@@ -106,7 +106,7 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 | `protectPlace` | true/false | 禁止放置方块 |
 | `protectInteract` | true/false | 禁止交互 |
 | `protectExplosion` | true/false | 禁止爆炸破坏 |
-| `displayname` | 文本 | 显示名称 |
+| `displayname` | 文本 | 显示名称，可用 `&` 颜色代码 |
 | `description` | 文本 | 世界描述 |
 | `icon` | Material | GUI 图标 |
 
@@ -135,7 +135,7 @@ auto_unload:
 
 # 传送配置
 tp_to_world:
-  enabled: true
+  enabled: true            # 只开关 /world tp 命令，不影响从世界列表传送 / Only /world tp, not the world list
   permission_per_world: false
   cooldown: 10
 
@@ -182,7 +182,7 @@ world_isolation:
 - **已迁移但未记录的世界不会自动重试。** 若日志提示既没有可验证的位置记录，也没有旧版同级存档，请停服并保留当前存档及升级前的备份。用升级前的完整世界容器和对应的模块数据备份新建隔离副本，排除第一次失败的原因后，在副本上按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)重试并核对 UUID 与地形。不要把旧目录混放进已迁移的世界容器，也不要用 `/world create` 或 `/world delete` 修复。
 - **短暂关闭 `auto_unload.enabled` 可能不会重新计时。** 如果在两次检查之间关闭又重新打开，关闭期间仍算空置时间，最多多算一个
   `auto_unload.check_interval`。要重新计时，请让该选项至少关满一个检查间隔（#135）。
-- **请从真实路径运行服务器。** 创建、加载或导入存档时，若存档路径或上级目录经符号链接或 Windows junction（目录联接）重定向，模块的存档身份检查会拒绝，即使末级目录已不存在。移出已加载世界不遍历存档目录。
+- **请从真实路径运行服务器。** 创建、加载或导入存档时，若存档路径或上级目录经符号链接或 Windows junction（目录联接）重定向，模块的存档身份检查会拒绝，即使末级目录已不存在。控制台会写明原因和路径。移出已加载世界不遍历存档目录。
 - **首次创建世界设置时，新版本用稳定 ID 防止同名重复记录；已有记录不迁移。** 已有记录的 ID 和设置会被保留。
   升级前已经存在的同名重复行不会自动合并或删除，模块仍读取存储返回的第一行；备份数据库并人工核对这些记录，不要假定升级会修复它们。
   共享数据库的服务器应全部升级后再并发初始化此前没有设置行的世界；旧版本仍可能用随机 ID 插入重复行。
@@ -193,7 +193,7 @@ world_isolation:
   如果玩家在选项关闭前没有用本版本进过服，物品仍可能重复或被覆盖，请先备份背包数据库（#133）。
   如果所属的组已经进不去（世界已删除，或分组已改掉），这些内容会存成恢复副本，并把恢复键告知玩家和控制台。
 - **回退到 3.0.0 玩过再升级，会覆盖某一组的存档。** 3.0.0 不更新玩家数据里的背包归属记录，再次升级后模块会按旧记录把玩家身上的内容
-  存进错误的组。升级前请同时备份背包数据库、玩家数据（`playerdata`）和
+  存进错误的组。升级前请同时备份背包数据库、玩家数据（主世界文件夹下的 `players/data`，旧布局为 `playerdata`；两个都在就都备份）和
   `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml`，回退时三者一起恢复，不要只换 JAR（#133）。启用隔离的 4.0.0 会改写
   `worlds.yml`，给每组加上 `group_0=` 这样的标识；3.0.0 读取改写后的文件时，会把每组的第一个世界排除在该组之外。
 - **隔离背包中已有的重复行不会自动合并。** 新行使用由玩家和组推出的稳定 ID，已有的行保留原 ID。如果同一玩家的同一组以前已留下两行，
@@ -290,10 +290,10 @@ world_isolation:
 - **A migrated world without a location record cannot be retried automatically.** If the log reports neither a verified record nor a legacy sibling save, stop the server and keep both the current save and your pre-upgrade backup. Restore the complete pre-upgrade world container and corresponding module data into a separate test copy. Resolve the first failure there, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves) and verify the UUID and terrain. Do not mix an old sibling folder into the migrated container or use `/world create` or `/world delete` as a repair.
 - Turning `auto_unload.enabled` off and on again between two checks does not restart the empty time, so the time spent switched off still counts, by at most one `auto_unload.check_interval`. To restart the empty time, leave the option off for at least one full check interval (#135).
 - `/world create` also refuses an old-layout directory with the requested name; it is not an upgrade tool.
-- Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. Removing an already loaded world does not traverse its directory.
+- Run the server from its real path. Storage identity checks for world creation, loading and import refuse paths redirected through a symbolic link or Windows junction. The console logs the reason and the path. Removing an already loaded world does not traverse its directory.
 - A recovery copy (`recovery/<UUID>`) holds what the player carried. Any other row of that player in `ulti_world_inventory`, for any group or another recovery copy, can hold the same items. Compare all of them before returning anything, and give back only what no other row holds.
 - After a `separate_*` option is turned on again, players keep what they carry until they next change groups. It is then saved to the group it belonged to before the option was turned off. This needs a record made while the option is on: for players who have not joined with this version before the option is turned off, back up the inventory database first, because items can still be duplicated or overwritten (#133). If nobody can enter that group any more, because its world was deleted or the groups were changed, the contents become a recovery copy and the player and the console are given its key.
-- Rolling back to 3.0.0, playing, and upgrading again overwrites the saved inventory of a group. 3.0.0 does not update the ownership records in the player data, so after the second upgrade the module saves what the player carries to the wrong group. Before upgrading, back up the inventory database, the player data (`playerdata`) and `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml` together, and restore all three when you roll back. Do not only swap the JAR (#133). With isolation on, 4.0.0 rewrites `worlds.yml` and puts an ID such as `group_0=` before each group; with the rewritten file, 3.0.0 takes the first world of each group out of the group.
+- Rolling back to 3.0.0, playing, and upgrading again overwrites the saved inventory of a group. 3.0.0 does not update the ownership records in the player data, so after the second upgrade the module saves what the player carries to the wrong group. Before upgrading, back up the inventory database, the player data (`players/data` in the main world folder, or `playerdata` in the older layout; if both exist, back up both) and `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml` together, and restore all three when you roll back. Do not only swap the JAR (#133). With isolation on, 4.0.0 rewrites `worlds.yml` and puts an ID such as `group_0=` before each group; with the rewritten file, 3.0.0 takes the first world of each group out of the group.
 - Duplicate rows already stored for one player and inventory group are not merged. New rows use a stable ID derived from the player and group, and existing rows keep theirs. If a duplicate exists, the module still reads the first row the storage returns; back up the database and compare the rows by hand (#132).
 - Back up the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 - With `world_isolation.separate_effects` enabled, this build reads older records and writes six fields per potion effect. When older builds that accept at most five fields read these records, the entire inventory swap fails. Back up the isolated inventory database before upgrading and upgrade all servers sharing it before resuming play. For rollback, restore the pre-upgrade backup. This discards inventory changes made since the backup.

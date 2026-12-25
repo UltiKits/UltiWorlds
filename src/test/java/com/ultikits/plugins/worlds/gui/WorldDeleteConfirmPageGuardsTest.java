@@ -80,7 +80,7 @@ class WorldDeleteConfirmPageGuardsTest {
         player.setOp(false);
         click(server, window, OK);
         assertThat(calls.deletions).isEmpty();
-        assertReply("worlds.error.no_permission");
+        assertReply("worlds.error.no_command_permission", Arg.string("permission", "ultiworlds.admin.delete"));
     }
 
     @Test

@@ -81,7 +81,8 @@ public class WorldConfig extends AbstractConfigEntity {
     
     // ==================== Teleport Settings ====================
 
-    @ConfigEntry(path = "tp_to_world.enabled", comment = "{worlds.config.tp_to_world.enabled}")
+    @ConfigEntry(path = "tp_to_world.enabled", comment = "{worlds.config.tp_to_world.enabled}",
+            previousComments = {"Allow players to teleport between worlds", "允许玩家在世界间传送"})
     private boolean tpToWorldEnabled = true;
 
     @ConfigEntry(path = "tp_to_world.permission_per_world", comment = "{worlds.config.tp_to_world.permission_per_world}")
@@ -91,7 +92,8 @@ public class WorldConfig extends AbstractConfigEntity {
     @ConfigEntry(path = "tp_to_world.cooldown", comment = "{worlds.config.tp_to_world.cooldown}")
     private int tpCooldown = 10;
     
-    @ConfigEntry(path = "world_spawn.use_spawn_location", comment = "{worlds.config.world_spawn.use_spawn_location}")
+    @ConfigEntry(path = "world_spawn.use_spawn_location", comment = "{worlds.config.world_spawn.use_spawn_location}",
+            previousComments = {"Teleport to world spawn instead of last location", "传送到世界出生点，而非上次所在位置"})
     private boolean useSpawnLocation = true;
 
     @ConfigEntry(path = "tp_to_world.show_description", comment = "{worlds.config.tp_to_world.show_description}")

@@ -11,6 +11,7 @@ import com.ultikits.ultitools.annotations.PostConstruct;
 
 import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Ambient;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.Enemy;
@@ -23,6 +24,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
@@ -39,6 +41,7 @@ import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 /**
  * Listener for world events including protection.
@@ -111,17 +114,26 @@ public class WorldListener implements Listener {
     }
     
     /**
-     * Handle explosion protection.
+     * Handle explosion protection for explosions with a source entity.
      */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
-        World world = event.getLocation().getWorld();
-        if (world == null) return;
-        
-        WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-        
-        if (settings.isProtectExplosion()) {
-            event.blockList().clear();
+        protectFromExplosion(event.getLocation().getWorld(), event.blockList());
+    }
+
+    /**
+     * The same protection for explosions without a source entity, such as beds and respawn anchors
+     * (UltiKits/UltiWorlds#141). The bed or anchor is already removed at this point, so the event's block can
+     * be air; its world is still the one the explosion is in.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        protectFromExplosion(event.getBlock().getWorld(), event.blockList());
+    }
+
+    private void protectFromExplosion(World world, List<Block> blocks) {
+        if (world != null && worldService.getOrCreateSettings(world.getName()).isProtectExplosion()) {
+            blocks.clear();
         }
     }
     

@@ -25,7 +25,7 @@ auto_unload:
   unload_after: 300
 
 tp_to_world:
-  # Allow players to teleport between worlds
+  # Turn the /world tp command on or off. Teleporting from the world list (/world) is not affected.
   enabled: true
   # Require permission for each world
   permission_per_world: false
@@ -35,7 +35,7 @@ tp_to_world:
   show_description: true
 
 world_spawn:
-  # Teleport to world spawn instead of last location
+  # true: teleport to the exact position and view direction saved by /world setspawn. false, or none saved: teleport to the world's own spawn point.
   use_spawn_location: true
 
 world_isolation:

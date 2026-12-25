@@ -9,6 +9,7 @@ import com.ultikits.plugins.worlds.gui.WorldDeleteConfirmPage;
 import com.ultikits.plugins.worlds.gui.WorldListPage;
 import com.ultikits.plugins.worlds.service.DeleteConfirmationWindow;
 import com.ultikits.plugins.worlds.service.WorldService;
+import com.ultikits.plugins.worlds.util.LegacyConfigText;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.command.*;
@@ -92,9 +93,8 @@ public class WorldCommand extends BaseCommandExecutor {
         messages.send(player, messages.key("worlds.world.list.header"), Arg.string("count", String.valueOf(worlds.size())));
         for (World world : worlds) {
             WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-            String displayName = settings.getDisplayName() != null ? settings.getDisplayName() : world.getName();
             messages.send(player, messages.key("worlds.world.list.item"),
-                Arg.string("name", displayName),
+                Arg.component("name", LegacyConfigText.displayName(settings, world.getName())),
                 Arg.string("players", String.valueOf(world.getPlayers().size())));
         }
     }
@@ -116,8 +116,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "wizard")
     public void startWizard(@CmdSender Player player) {
-        if (!player.hasPermission("ultiworlds.admin.create")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.create")) {
             return;
         }
         
@@ -127,8 +126,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "create <name>")
     public void createWorld(@CmdSender Player player, @CmdParam("name") String name) {
-        if (!player.hasPermission("ultiworlds.admin.create")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.create")) {
             return;
         }
         
@@ -145,8 +143,7 @@ public class WorldCommand extends BaseCommandExecutor {
     public void createWorldWithType(@CmdSender Player player,
                                     @CmdParam("name") String name,
                                     @CmdParam(value = "type", suggest = "suggestWorldTypes") String type) {
-        if (!player.hasPermission("ultiworlds.admin.create")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.create")) {
             return;
         }
         
@@ -176,8 +173,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "load <name>")
     public void loadWorld(@CmdSender Player player, @CmdParam(value = "name", suggest = "suggestSavedWorlds") String name) {
-        if (!player.hasPermission("ultiworlds.admin.load")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.load")) {
             return;
         }
 
@@ -205,8 +201,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "unload <name>")
     public void unloadWorld(@CmdSender Player player, @CmdParam(value = "name", suggest = "suggestWorlds") String name) {
-        if (!player.hasPermission("ultiworlds.admin.unload")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.unload")) {
             return;
         }
         
@@ -279,8 +274,7 @@ public class WorldCommand extends BaseCommandExecutor {
      * console's first request and again on its repeat.
      */
     private boolean passesDeleteChecks(CommandSender sender, String name) {
-        if (!sender.hasPermission("ultiworlds.admin.delete")) {
-            messages.send(sender, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(sender, "ultiworlds.admin.delete")) {
             return false;
         }
 
@@ -314,8 +308,7 @@ public class WorldCommand extends BaseCommandExecutor {
                                @CmdParam(value = "world", suggest = "suggestWorlds") String worldName,
                                @CmdParam(value = "option", suggest = "suggestOptions") String option,
                                @CmdParam(value = "value", suggest = "suggestBooleans") String value) {
-        if (!player.hasPermission("ultiworlds.admin.settings")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.settings")) {
             return;
         }
         
@@ -427,9 +420,11 @@ public class WorldCommand extends BaseCommandExecutor {
             }
         }
         // One pass: a value (a description, say) is shown as written, never rescanned for {WORLD}.
+        // Only a display name is shown the way chat will show it (UltiKits/UltiWorlds#145).
+        boolean isName = option.equalsIgnoreCase("displayname") || option.equalsIgnoreCase("name");
         messages.send(player, messages.key("worlds.world.set.success"),
             Arg.string("option", option),
-            Arg.string("value", value),
+            isName ? Arg.component("value", LegacyConfigText.text(value)) : Arg.string("value", value),
             Arg.string("world", worldName));
     }
     
@@ -438,8 +433,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "protect <world>")
     public void protectWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
-        if (!player.hasPermission("ultiworlds.admin.protect")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.protect")) {
             return;
         }
         
@@ -457,8 +451,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "unprotect <world>")
     public void unprotectWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
-        if (!player.hasPermission("ultiworlds.admin.protect")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.protect")) {
             return;
         }
         
@@ -478,8 +471,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "block <world>")
     public void blockWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
-        if (!player.hasPermission("ultiworlds.admin.block")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.block")) {
             return;
         }
         
@@ -508,8 +500,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "unblock <world>")
     public void unblockWorld(@CmdSender Player player, @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
-        if (!player.hasPermission("ultiworlds.admin.block")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.block")) {
             return;
         }
         
@@ -529,8 +520,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)
     @CmdMapping(format = "setspawn")
     public void setWorldSpawn(@CmdSender Player player) {
-        if (!player.hasPermission("ultiworlds.admin.setspawn")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.setspawn")) {
             return;
         }
         
@@ -545,8 +535,7 @@ public class WorldCommand extends BaseCommandExecutor {
     public void setDifficulty(@CmdSender Player player,
                               @CmdParam(value = "world", suggest = "suggestWorlds") String worldName,
                               @CmdParam(value = "level", suggest = "suggestDifficulties") String level) {
-        if (!player.hasPermission("ultiworlds.admin.settings")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.settings")) {
             return;
         }
 
@@ -579,8 +568,7 @@ public class WorldCommand extends BaseCommandExecutor {
     public void addPostCmd(@CmdSender Player player,
                            @CmdParam(value = "world", suggest = "suggestWorlds") String worldName,
                            @CmdParam("command") String[] command) {
-        if (!player.hasPermission("ultiworlds.admin.settings")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.settings")) {
             return;
         }
 
@@ -614,8 +602,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdMapping(format = "postcmd <world> list")
     public void listPostCmd(@CmdSender Player player,
                             @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
-        if (!player.hasPermission("ultiworlds.admin.settings")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.settings")) {
             return;
         }
 
@@ -640,8 +627,7 @@ public class WorldCommand extends BaseCommandExecutor {
     @CmdMapping(format = "postcmd <world> clear")
     public void clearPostCmd(@CmdSender Player player,
                              @CmdParam(value = "world", suggest = "suggestWorlds") String worldName) {
-        if (!player.hasPermission("ultiworlds.admin.settings")) {
-            messages.send(player, messages.key("worlds.error.no_permission"));
+        if (!requirePermission(player, "ultiworlds.admin.settings")) {
             return;
         }
 
@@ -690,7 +676,7 @@ public class WorldCommand extends BaseCommandExecutor {
         messages.send(player, messages.key("worlds.world.info.header"));
         messages.send(player, messages.key("worlds.world.info.name"), Arg.string("value", world.getName()));
         messages.send(player, messages.key("worlds.world.info.displayname"),
-            Arg.string("value", settings.getDisplayName() != null ? settings.getDisplayName() : world.getName()));
+            Arg.component("value", LegacyConfigText.displayName(settings, world.getName())));
         messages.send(player, messages.key("worlds.world.info.environment"), Arg.string("value", world.getEnvironment().name()));
         messages.send(player, messages.key("worlds.world.info.seed"), Arg.string("value", String.valueOf(world.getSeed())));
         messages.send(player, messages.key("worlds.world.info.players"),
@@ -850,6 +836,14 @@ public class WorldCommand extends BaseCommandExecutor {
             return false;
         }
         return true;
+    }
+
+    private boolean requirePermission(CommandSender sender, String permission) {
+        if (sender.hasPermission(permission)) {
+            return true;
+        }
+        messages.send(sender, messages.key("worlds.error.no_command_permission"), Arg.string("permission", permission));
+        return false;
     }
 
     private boolean requireKnownWorldStorage(CommandSender sender, String worldName) {
