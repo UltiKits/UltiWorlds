@@ -242,7 +242,7 @@ class WorldDeleteConfirmPageGuardsTest {
         }
 
         @Override
-        public Optional<Text> deleteWorld(String name) {
+        public Optional<Text> deleteWorld(String name, java.util.function.Consumer<Text> playersLeft) {
             deletions.add(name);
             return succeeds ? Optional.of(Text.of(MessageKey.of("ultiworlds", "worlds.world.delete.success"),
                     Arg.string("world", name), Arg.string("path", name))) : Optional.empty();

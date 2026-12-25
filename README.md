@@ -136,7 +136,7 @@ auto_unload:
 # 传送配置
 tp_to_world:
   enabled: true            # 只开关 /world tp 命令，不影响从世界列表传送 / Only /world tp, not the world list
-  permission_per_world: false
+  permission_per_world: false  # 进入世界需要 ultiworlds.world.<世界名>；封锁或卸载世界时移出玩家不受此限 / Entering needs ultiworlds.world.<name>; moving players out of a blocked or unloaded world does not
   cooldown: 10
 
 # 背包隔离配置

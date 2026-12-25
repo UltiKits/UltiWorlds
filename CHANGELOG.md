@@ -5,6 +5,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Fixed
+
+- With `tp_to_world.permission_per_world` on, `/world block`, `/world unload` and `/world delete` can now move players out
+  who have no permission for the default world. Before, those players stayed inside but were told that they had been
+  moved, and the unload could not finish. The default world also takes these players when it is blocked or locked itself.
+  Players who go to the default world on their own still need its permission (UltiKits/UltiWorlds#148).
+- 开启 `tp_to_world.permission_per_world` 时，`/world block`、`/world unload` 和 `/world delete` 现在能把没有默认世界权限的玩家移出去。
+  以前这些玩家仍留在原世界，却收到已被移出的提示，卸载也无法完成。默认世界自身被封锁或锁定时，同样会接收这些玩家。
+  玩家自己前往默认世界，仍然需要该世界的权限（UltiKits/UltiWorlds#148）。
+- Players who could not be moved out, for example because another plugin cancelled the teleport, are no longer told that
+  they were. The administrator is told how many players are still in the world, also when this stops an unload or a removal
+  (UltiKits/UltiWorlds#148).
+- 玩家没能移出时（例如传送被其他插件取消），不再收到已被移出的提示。管理员会看到还有几名玩家留在该世界，卸载或移出管理因此没有完成时也会提示
+  （UltiKits/UltiWorlds#148）。
+
 ## [4.0.1] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from a version before 4.0.0, first read each of these changelog

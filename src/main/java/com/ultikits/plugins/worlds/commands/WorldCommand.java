@@ -213,7 +213,7 @@ public class WorldCommand extends BaseCommandExecutor {
             return;
         }
         
-        if (worldService.unloadWorld(name, true)) {
+        if (worldService.unloadWorld(name, true, line -> messages.send(player, line))) {
             messages.send(player, messages.key("worlds.world.unload.success"), Arg.string("world", name));
         } else {
             messages.send(player, messages.key("worlds.world.unload.failed"));
@@ -264,7 +264,8 @@ public class WorldCommand extends BaseCommandExecutor {
         }
 
         messages.send(sender, messages.key("worlds.world.delete.deleting"), Arg.string("world", name));
-        worldService.deleteWorld(name).ifPresentOrElse(success -> messages.send(sender, success),
+        worldService.deleteWorld(name, line -> messages.send(sender, line)).ifPresentOrElse(
+                success -> messages.send(sender, success),
                 () -> messages.send(sender, messages.key("worlds.world.delete.failed")));
     }
 
@@ -483,18 +484,10 @@ public class WorldCommand extends BaseCommandExecutor {
         
         worldService.changeSettings(world.getName(), settings -> settings.setBlocked(true));
         
-        // Kick all players from the world
-        World defaultWorld = Bukkit.getWorld(worldService.getConfig().getDefaultWorld());
-        if (defaultWorld == null) {
-            defaultWorld = Bukkit.getWorlds().get(0);
-        }
-        
-        for (Player p : world.getPlayers()) {
-            p.teleport(defaultWorld.getSpawnLocation());
-            messages.send(p, messages.key("worlds.world.block.kicked"), Arg.string("world", worldName));
-        }
-        
         messages.send(player, messages.key("worlds.world.block.enabled"), Arg.string("world", worldName));
+        worldService.movePlayersOut(world,
+                Text.of(messages.key("worlds.world.block.kicked"), Arg.string("world", worldName)),
+                line -> messages.send(player, line));
     }
     
     @CmdTarget(CmdTarget.CmdTargetType.PLAYER)

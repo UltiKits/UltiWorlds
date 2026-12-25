@@ -393,23 +393,17 @@ class WorldCommandTest {
         @DisplayName("blockWorld should block world and kick players")
         void blockWorld() {
             World world = server.addSimpleWorld("blocked_world");
-            PlayerMock playerInWorld = server.addPlayer();
             try {
                 WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("blocked_world");
-                when(mockWorldService.canEnterWorld(eq(playerInWorld), anyString())).thenReturn(true);
                 when(mockWorldService.getOrCreateSettings("blocked_world")).thenReturn(settings);
-                when(mockWorldService.getOrCreateSettings("world"))
-                        .thenReturn(UltiWorldsTestHelper.createSampleWorldSettings("world"));
-                assertThat(playerInWorld.teleport(world.getSpawnLocation())).isTrue();
 
                 command.blockWorld(operator(), "blocked_world");
 
                 assertThat(settings.isBlocked()).isTrue();
                 verify(mockWorldService).changeSettings(eq("blocked_world"), any());
-                assertThat(playerInWorld.getWorld()).isSameAs(server.getWorld("world"));
-                assertReply(playerInWorld, "worlds.world.block.kicked", Arg.string("world", "blocked_world"));
+                // MovePlayersOutTest covers what the players inside see.
+                verify(mockWorldService).movePlayersOut(eq(world), any(), any());
             } finally {
-                playerInWorld.disconnect();
                 server.unloadWorld(world, false);
             }
         }
@@ -614,11 +608,11 @@ class WorldCommandTest {
             PlayerMock player = operator();
             player.addAttachment(framework, "ultiworlds.admin.unload", true);
             when(mockConfig.getDefaultWorld()).thenReturn("world");
-            when(mockWorldService.unloadWorld("myworld", true)).thenReturn(true);
+            when(mockWorldService.unloadWorld(eq("myworld"), eq(true), any())).thenReturn(true);
 
             command.unloadWorld(player, "myworld");
 
-            verify(mockWorldService).unloadWorld("myworld", true);
+            verify(mockWorldService).unloadWorld(eq("myworld"), eq(true), any());
             assertThat(replies(player)).hasSize(1);
         }
 
@@ -630,7 +624,7 @@ class WorldCommandTest {
 
             command.unloadWorld(player, "myworld");
 
-            verify(mockWorldService, never()).unloadWorld(anyString(), anyBoolean());
+            verify(mockWorldService, never()).unloadWorld(anyString(), anyBoolean(), any());
             assertThat(replies(player)).hasSize(1);
         }
 
@@ -643,7 +637,7 @@ class WorldCommandTest {
 
             command.unloadWorld(player, "world");
 
-            verify(mockWorldService, never()).unloadWorld(anyString(), anyBoolean());
+            verify(mockWorldService, never()).unloadWorld(anyString(), anyBoolean(), any());
             assertThat(replies(player)).hasSize(1);
         }
 
@@ -653,7 +647,7 @@ class WorldCommandTest {
             PlayerMock player = operator();
             player.addAttachment(framework, "ultiworlds.admin.unload", true);
             when(mockConfig.getDefaultWorld()).thenReturn("world");
-            when(mockWorldService.unloadWorld("myworld", true)).thenReturn(false);
+            when(mockWorldService.unloadWorld(eq("myworld"), eq(true), any())).thenReturn(false);
 
             command.unloadWorld(player, "myworld");
 
