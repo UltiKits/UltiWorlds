@@ -5,7 +5,41 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.1] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. When updating from a version before 4.0.0, first read each of these changelog
+sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.1/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.1/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.1/CHANGELOG.md#400---2026-12-24)
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.0 以前的版本升级时，请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.1/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.1/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.1/CHANGELOG.md#400---2026-12-24)
+
+### Upgrade notes
+
+- If you saved a spawn with `/world setspawn` at X = 0, it takes effect after the update while
+  `world_spawn.use_spawn_location` is on: `/world tp` and the world list take players to the exact position and view
+  direction you saved, not to the world's own spawn point. To use another place, run `/world setspawn` there.
+- 如果用 `/world setspawn` 在 X = 0 处保存过出生点，升级后只要 `world_spawn.use_spawn_location` 开启，它就会生效：`/world tp`
+  和世界列表会把玩家送到当时保存的准确位置和朝向，而不是世界自身的出生点。想换位置，请在新位置再执行一次 `/world setspawn`。
+- The message `worlds.wizard.error` no longer has the `<error>` argument. If you customised this message in
+  `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`, remove `<error>` from it, or players see it as plain
+  text. The reason is in the console.
+- 消息 `worlds.wizard.error` 不再提供 `<error>` 参数。如果在 `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`
+  中自定义过这条文案，请删掉其中的 `<error>`，否则玩家会看到这段原文。具体原因请看控制台。
+- With inventory isolation on, players now see a message when they enter a world whose inventory switching is disabled, for
+  example because its `shared_worlds` entry has no valid ID. The console error at startup says how to correct the entry.
+- 开启背包隔离时，玩家进入已停用背包切换的世界，现在会看到一条提示。例如该世界所在的 `shared_worlds` 条目缺少有效标识时就会停用；
+  启动时的控制台错误会说明如何改正。
+- Correction to the 4.0.0 upgrade notes, for those updating from an earlier version: the player data to back up is in
+  `players/data` in the main world folder. Only the older layout uses `playerdata`. If both exist, back up both.
+- 更正 4.0.0 的升级说明（从更早版本升级时需要）：要备份的玩家数据在主世界文件夹下的 `players/data`，只有旧布局才用
+  `playerdata`；两个都在就都备份。
 
 ### Changed
 
@@ -19,11 +53,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- A teleport that another plugin cancels is no longer reported as a success. The player is told that the teleport failed, no
-  cooldown starts and the world's post-teleport commands do not run. The creation wizard no longer claims an arrival either
-  (UltiKits/UltiWorlds#140).
-- 传送被其他插件取消时不再提示成功：玩家会收到传送失败的提示，不进入冷却，也不执行该世界的传送后命令。创建向导也不再误报已传送
-  （UltiKits/UltiWorlds#140）。
+- A teleport that another plugin cancels is no longer reported as a success. The player is told that the teleport failed, the
+  cooldown set by `tp_to_world.cooldown` does not start and the world's post-teleport commands do not run. The creation
+  wizard no longer claims an arrival either (UltiKits/UltiWorlds#140).
+- 传送被其他插件取消时不再提示成功：玩家会收到传送失败的提示，不进入 `tp_to_world.cooldown` 设置的冷却，也不执行该世界的
+  传送后命令。创建向导也不再误报已传送（UltiKits/UltiWorlds#140）。
 - Explosion protection now also covers beds and respawn anchors (UltiKits/UltiWorlds#141).
 - 爆炸保护现在也覆盖床和重生锚（UltiKits/UltiWorlds#141）。
 - A spawn saved by `/world setspawn` at X = 0 is no longer ignored. Spawns saved earlier work without running the command
@@ -34,13 +68,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 没有权限使用管理命令时，提示改为说明不能使用该命令并列出缺少的权限，不再提示“你没有权限进入此世界！”（UltiKits/UltiWorlds#143）。
 - When `/world create` or the creation wizard fails, the console logs the reason (UltiKits/UltiWorlds#144).
 - `/world create` 或创建向导失败时，控制台会记录原因（UltiKits/UltiWorlds#144）。
-- The message `worlds.wizard.error` no longer has the `<error>` argument. If you customised this message, remove `<error>`
-  from it, or players see it as plain text.
-- 消息 `worlds.wizard.error` 不再提供 `<error>` 参数。如果自定义过这条文案，请删掉其中的 `<error>`，否则玩家会看到这段原文。
-- Correction to the 4.0.0 upgrade notes: the player data to back up is in `players/data` in the main world folder. Only the
-  older layout uses `playerdata`. If both exist, back up both. The README now names both.
-- 更正 4.0.0 的升级说明：需要备份的玩家数据在主世界文件夹下的 `players/data`，只有旧布局才用 `playerdata`；两个都在就都备份。
-  README 现在写明了两个位置。
 - Chat shows the `&` colour codes of a world's display name as colours, as the world list window does. The colours end with
   the name (UltiKits/UltiWorlds#145).
 - 聊天中的世界显示名称会像世界列表窗口一样把 `&` 颜色代码显示为颜色，且颜色只作用于名称本身（UltiKits/UltiWorlds#145）。
