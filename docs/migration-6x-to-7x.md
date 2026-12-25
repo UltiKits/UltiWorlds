@@ -3,7 +3,8 @@
 ## Legacy World Saves
 
 Back up the complete world container with the server stopped, including the main save and any
-separate world directories. Keep the backup until after checking the migrated data.
+separate world directories, and the module's files and database. The [backup steps](../README.md#backup)
+list every location and explain how to restore. Keep the backup until after checking the migrated data.
 
 1. Start the upgraded server with the original `load_worlds_on_start` list, or run `/world load <name>` in game for a world not in that list. Both routes use the same import checks.
 2. UltiWorlds accepts an unrecorded 6.x save only if it finds one same-name sibling of the main save with `level.dat`, a valid `uid.dat` and one recognizable region layout: `region/` (overworld), `DIM-1/region/` (Nether) or `DIM1/region/` (End). Mixed layouts or a same-name entry in `dimensions/` are refused. The module asks Paper to load the world; it does not move or delete the old directory itself.
@@ -27,7 +28,7 @@ can be reopened for removal only from a verified location record; removal does n
 
 The save remains on disk at the path named in the reply and server log. Paper has no API for deleting
 worlds, and recursive deletion cannot be undone. If permanent deletion is intended, stop the server,
-back up the world, and manually remove the directory reported by Paper. UltiWorlds keeps the location
+[back up](../README.md#backup) the world, and manually remove the directory reported by Paper. UltiWorlds keeps the location
 record: to reopen the retained save, run `/world load <name>` in game. UltiWorlds checks the recorded
 UUID and environment, creates a fresh settings row, and does not put the world back in `load_worlds_on_start`.
 If the recorded directory is verifiably gone, `/world load` explains that the save is missing and
@@ -41,7 +42,8 @@ could not finish, the log identifies which records to check before restarting.
 
 Move edited values from the old language catalogue to `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`.
 Use the new key and named arguments shown in `src/main/resources/messages/`, convert styles to MiniMessage, then run `/ul reload UltiWorlds`.
-The old `lang/` files are not imported. Back up module and world data before upgrading.
+The old `lang/` files are not imported. Stop the server and [back up](../README.md#backup) module and world data
+before upgrading.
 There are no replacement keys for `log.environment.*` (folder-name inference) or
 `log.delete.symbolic_link`, `log.delete.link_remove_failed` and `log.delete.folder_remove_failed`
 (the old link-removal diagnostics). Do not copy custom values for those keys. Both senders now use

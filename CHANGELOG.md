@@ -5,22 +5,47 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [4.0.2] - 2026-12-25
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.1, replace the module JAR and restart the server; no
+configuration or data has to be changed. When updating from a version before 4.0.1, first read each of these changelog
+sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
+
+Where those sections ask you to back up or restore, follow the [backup steps in the README](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/README.md#backup): stop the
+server first, and include every place where the module keeps data.
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.1 升级时，替换模块 JAR 并重启服务器即可，不需要改配置或数据。从 4.0.1 以前的版本升级时，
+请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/CHANGELOG.md#401---2026-12-25)
+
+这些章节要求备份或还原时，请按 [README 的备份步骤](https://github.com/UltiKits/UltiWorlds/blob/v4.0.2/README.md#备份)操作：先停服，并包含模块存放数据的每个位置。
 
 ### Fixed
 
-- With `tp_to_world.permission_per_world` on, `/world block`, `/world unload` and `/world delete` can now move players out
-  who have no permission for the default world. Before, those players stayed inside but were told that they had been
-  moved, and the unload could not finish. The default world also takes these players when it is blocked or locked itself.
-  Players who go to the default world on their own still need its permission (UltiKits/UltiWorlds#148).
-- 开启 `tp_to_world.permission_per_world` 时，`/world block`、`/world unload` 和 `/world delete` 现在能把没有默认世界权限的玩家移出去。
-  以前这些玩家仍留在原世界，却收到已被移出的提示，卸载也无法完成。默认世界自身被封锁或锁定时，同样会接收这些玩家。
-  玩家自己前往默认世界，仍然需要该世界的权限（UltiKits/UltiWorlds#148）。
-- Players who could not be moved out, for example because another plugin cancelled the teleport, are no longer told that
-  they were. The administrator is told how many players are still in the world, also when this stops an unload or a removal
+- `/world unload` and `/world delete` now say why they fail when players could not be moved out, for example because another
+  plugin cancelled the teleport: the administrator is told how many players are still in the world, and the world stays
+  loaded. `/world block` gives the same number; the world is blocked all the same. Players who are still inside are no
+  longer told that they were moved (UltiKits/UltiWorlds#148).
+- 玩家没能移出时（例如传送被其他插件取消），`/world unload` 和 `/world delete` 失败后现在会说明原因：管理员会看到还有几名玩家留在该世界，
+  世界保持加载。`/world block` 也会给出人数，但世界照样封锁。仍在里面的玩家不再收到已被移出的提示（UltiKits/UltiWorlds#148）。
+- Only if `tp_to_world.permission_per_world` is on (it is off by default): `/world block`, `/world unload` and
+  `/world delete` can now move out players who have no permission for the default world. Before, those players stayed
+  inside, and the unload could not finish. Players who go to the default world on their own still need its permission
   (UltiKits/UltiWorlds#148).
-- 玩家没能移出时（例如传送被其他插件取消），不再收到已被移出的提示。管理员会看到还有几名玩家留在该世界，卸载或移出管理因此没有完成时也会提示
-  （UltiKits/UltiWorlds#148）。
+- 仅在开启 `tp_to_world.permission_per_world`（默认关闭）时：`/world block`、`/world unload` 和 `/world delete` 现在能把没有默认世界权限的
+  玩家移出去。以前这些玩家会留在原世界，卸载也无法完成。玩家自己前往默认世界，仍然需要该世界的权限（UltiKits/UltiWorlds#148）。
+- These three commands can now also move players to a default world that is itself blocked or locked
+  (UltiKits/UltiWorlds#148).
+- 默认世界自身被封锁或锁定时，这三个命令现在也能把玩家移过去（UltiKits/UltiWorlds#148）。
 
 ## [4.0.1] - 2026-12-25
 
