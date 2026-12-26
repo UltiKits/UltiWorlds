@@ -242,7 +242,7 @@ class WorldCommandTest {
         @DisplayName("setWorldOption should update PVP setting")
         void setWorldOptionPvp() {
             try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, CALLS_REAL_METHODS)) {
-                World world = mock(World.class);
+                World world = UltiWorldsTestHelper.mockWorld();
                 bukkit.when(() -> Bukkit.getWorld("world")).thenReturn(world);
                 when(world.getName()).thenReturn("world");
 

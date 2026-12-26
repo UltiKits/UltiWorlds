@@ -1,6 +1,7 @@
 package com.ultikits.plugins.worlds.gui;
 
 import com.ultikits.plugins.worlds.entity.WorldSettings;
+import com.ultikits.plugins.worlds.service.PvpRule;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.plugins.worlds.util.LegacyConfigText;
 import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
@@ -122,7 +123,7 @@ public final class WorldListPage extends DeclarativeGui {
         item.addLore(messages.key("worlds.gui.time"), Arg.text("value", text("time." + timeOfDay)));
         item.addLore(messages.key("worlds.gui.weather"), Arg.text("value", text("weather." + weather)));
         item.addLore(Text.plain(""));
-        item.addLore(messages.key("worlds.gui.pvp"), Arg.text("value", enabled(settings.isPvpEnabled())));
+        item.addLore(messages.key("worlds.gui.pvp"), Arg.text("value", enabled(PvpRule.allows(world, settings))));
         item.addLore(messages.key("worlds.gui.monsters"), Arg.text("value", enabled(settings.isMonstersEnabled())));
         if (settings.hasProtection()) {
             item.addLore(Text.plain("")).addLore(text("gui.protected"));

@@ -3,6 +3,7 @@ package com.ultikits.plugins.worlds.listener;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.InventoryIsolationService;
+import com.ultikits.plugins.worlds.service.PvpRule;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -323,7 +324,7 @@ public class WorldListener implements Listener {
         worldService.resetEmptyWorldTimer(world.getName());
         try {
             WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-            world.setPVP(settings.isPvpEnabled());
+            PvpRule.follow(world, settings);
         } finally {
             // The player has already crossed even if the destination settings are unavailable.
             if (inventoryService != null) {

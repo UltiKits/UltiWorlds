@@ -43,6 +43,7 @@ class WorldInfoAllFlagsTest {
         player = server.addPlayer();
         player.setOp(true);
         world = player.getWorld();
+        world.setPVP(true);
     }
 
     private static List<Field> flags() {
