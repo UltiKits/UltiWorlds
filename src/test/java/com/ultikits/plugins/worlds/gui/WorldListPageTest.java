@@ -128,6 +128,16 @@ class WorldListPageTest {
         assertThat(lore(display(render(), world))).contains(label("weather", "weather." + weather));
     }
 
+    @ParameterizedTest
+    @CsvSource({"true,true,enabled", "true,false,disabled", "false,true,disabled"})
+    void showsPvpOnOnlyWhenBothTheSettingAndTheRuleAreOn(boolean setting, boolean rule, String shown,
+                                                         ServerMock server) {
+        WorldMock world = addWorld(server, World.Environment.NORMAL);
+        worlds.changeSettings(world.getName(), settings -> settings.setPvpEnabled(setting));
+        world.setPVP(rule);
+        assertThat(lore(display(render(), world))).contains(label("pvp", "common." + shown));
+    }
+
     @Test
     void usesTheWorldNameWhenTheDisplayNameIsNull(ServerMock server) {
         WorldMock world = addWorld(server, World.Environment.NORMAL);

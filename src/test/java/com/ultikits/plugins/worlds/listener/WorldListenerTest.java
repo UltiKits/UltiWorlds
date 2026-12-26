@@ -1105,25 +1105,25 @@ class WorldListenerTest {
     class WorldChangeHandling {
 
         @Test
-        @DisplayName("onPlayerChangeWorld should apply PVP settings")
+        @DisplayName("onPlayerChangeWorld should turn the PvP rule off when the setting is off")
         void onPlayerChangeWorldPvp() {
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
 
             World fromWorld = mock(World.class);
-            World toWorld = mock(World.class);
+            World toWorld = UltiWorldsTestHelper.mockWorld();
             when(toWorld.getName()).thenReturn("pvp_world");
 
             when(player.getWorld()).thenReturn(toWorld);
 
             WorldSettings settings = UltiWorldsTestHelper.createSampleWorldSettings("pvp_world");
-            settings.setPvpEnabled(true);
+            settings.setPvpEnabled(false);
             when(mockWorldService.getOrCreateSettings("pvp_world")).thenReturn(settings);
 
             PlayerChangedWorldEvent event = new PlayerChangedWorldEvent(player, fromWorld);
 
             listener.onPlayerChangeWorld(event);
 
-            verify(toWorld).setPVP(true);
+            verify(toWorld).setPVP(false);
         }
 
         @Test
@@ -1132,7 +1132,7 @@ class WorldListenerTest {
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
 
             World fromWorld = mock(World.class);
-            World toWorld = mock(World.class);
+            World toWorld = UltiWorldsTestHelper.mockWorld();
             when(toWorld.getName()).thenReturn("world");
 
             when(player.getWorld()).thenReturn(toWorld);
@@ -1172,7 +1172,7 @@ class WorldListenerTest {
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
 
             World fromWorld = mock(World.class);
-            World toWorld = mock(World.class);
+            World toWorld = UltiWorldsTestHelper.mockWorld();
             when(toWorld.getName()).thenReturn("world");
 
             when(player.getWorld()).thenReturn(toWorld);
@@ -1184,8 +1184,8 @@ class WorldListenerTest {
 
             listener.onPlayerChangeWorld(event);
 
-            // Should not throw NPE
-            verify(toWorld).setPVP(anyBoolean());
+            // Should not throw NPE; nothing turned the rule off, so it is left alone
+            verify(toWorld, never()).setPVP(anyBoolean());
         }
     }
 

@@ -109,7 +109,7 @@ class WorldCommandSettingsNameCaseTest {
         UltiWorldsTestHelper.setField(command, "worldService", worldService);
         UltiWorldsTestHelper.setField(command, "messages", UltiWorldsTestHelper.messages());
 
-        world = mock(World.class);
+        world = UltiWorldsTestHelper.mockWorld();
         when(world.getName()).thenReturn(SERVER_NAME);
         when(world.getPlayers()).thenReturn(Collections.<Player>emptyList());
     }

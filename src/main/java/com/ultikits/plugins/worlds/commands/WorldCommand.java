@@ -8,6 +8,7 @@ import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.gui.WorldDeleteConfirmPage;
 import com.ultikits.plugins.worlds.gui.WorldListPage;
 import com.ultikits.plugins.worlds.service.DeleteConfirmationWindow;
+import com.ultikits.plugins.worlds.service.PvpRule;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.plugins.worlds.util.LegacyConfigText;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
@@ -412,7 +413,7 @@ public class WorldCommand extends BaseCommandExecutor {
         // A thrown storage failure must not leave the live flag ahead of the held settings (#58).
         // A returned memory-only change still applies, preserving changeSettings' fallback contract.
         if (option.equalsIgnoreCase("pvp")) {
-            world.setPVP(flag);
+            PvpRule.set(world, flag);
         }
         if (newDifficulty != null) {
             World w = Bukkit.getWorld(worldName);
@@ -677,7 +678,7 @@ public class WorldCommand extends BaseCommandExecutor {
         messages.send(player, messages.key("worlds.world.info.difficulty"),
             Arg.string("value", String.valueOf(world.getDifficulty())));
         messages.send(player, messages.key("worlds.world.info.pvp"),
-            Arg.text("value", settings.isPvpEnabled() ? Text.of(messages.key("worlds.common.enabled")) : Text.of(messages.key("worlds.common.disabled"))));
+            Arg.text("value", enabled(PvpRule.allows(world, settings))));
         messages.send(player, messages.key("worlds.world.info.monsters"),
             Arg.text("value", settings.isMonstersEnabled() ? Text.of(messages.key("worlds.common.enabled")) : Text.of(messages.key("worlds.common.disabled"))));
         messages.send(player, messages.key("worlds.world.info.animals"), Arg.text("value", enabled(settings.isAnimalsEnabled())));

@@ -155,6 +155,14 @@ public final class UltiWorldsTestHelper {
         });
     }
 
+    /** A mocked world that, like a real one, always has persistent data. */
+    public static World mockWorld() {
+        World world = mock(World.class);
+        lenient().when(world.getPersistentDataContainer()).thenReturn(
+                new org.mockbukkit.mockbukkit.persistence.PersistentDataContainerMock());
+        return world;
+    }
+
     /**
      * Create a mock Player with basic properties.
      */

@@ -1425,7 +1425,7 @@ class WorldServiceTest {
             settings.setAutoUnload(true);
             mockQueryReturning(settings);
 
-            World world = mock(World.class);
+            World world = UltiWorldsTestHelper.mockWorld();
             when(world.getName()).thenReturn("custom");
             List<Player> players = new ArrayList<>();
             when(world.getPlayers()).thenReturn(players);
@@ -1441,7 +1441,7 @@ class WorldServiceTest {
                     listener.onWorldLoad(new WorldLoadEvent(world));
                 } else {
                     Player visitor = mock(Player.class);
-                    World lobby = mock(World.class);
+                    World lobby = UltiWorldsTestHelper.mockWorld();
                     when(lobby.getName()).thenReturn("world");
                     when(visitor.getWorld()).thenReturn(world);
                     players.add(visitor);

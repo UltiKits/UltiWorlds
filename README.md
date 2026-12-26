@@ -112,6 +112,17 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 | `description` | 文本 | 世界描述 |
 | `icon` | Material | GUI 图标 |
 
+#### PvP 设置怎么生效
+
+- `/world set <世界> pvp true|false` 保存设置，并立即修改该世界自身的 PvP 规则（`/gamerule pvp` 看到的那一项）。
+- 设置为关时，每当有玩家从别的世界进入，模块都会把规则关掉，并记为由模块关闭。
+- 用 `/gamerule` 或其他插件关掉的 PvP，玩家进入后仍保持关闭。要由模块打开，请执行 `/world set <世界> pvp true`。
+- `/world info` 和世界列表里的 PVP，只有设置和规则都为开时才显示“已启用”。
+- 多台服务器共用数据库时，别的服务器修改的 PvP 设置，在本服下一次修改该世界的任意设置或重启后读入；之后有玩家进入该世界，规则就会跟着设置
+  关闭。模块关掉的规则也会这样重新打开，重启后同样有效。
+- 从 4.0.3 或更早版本升级：旧版本没有记下规则是由模块关掉的。升级后设置仍为关的世界，有玩家进入时会补上记录。如果在那之前设置已在别的
+  服务器改回开，本服的规则不会自动打开，请在本服执行一次 `/world set <世界> pvp true`。
+
 ### ⚙️ 配置文件
 
 ```yaml
@@ -295,6 +306,20 @@ world_isolation:
 | `/world unprotect <world>` | `ultiworlds.admin.protect` | Disable all protection |
 | `/world block <world>` | `ultiworlds.admin.block` | Block world access |
 | `/world unblock <world>` | `ultiworlds.admin.block` | Unblock world access |
+
+#### How the PvP setting works
+
+- `/world set <world> pvp true|false` saves the setting and changes the world's own PvP rule (the one `/gamerule pvp` shows) at once.
+- While the setting is off, the module turns the rule off whenever a player enters from another world, and records that it did.
+- PvP that you turn off with `/gamerule` or another plugin stays off when players enter the world. To turn it on through the module,
+  run `/world set <world> pvp true`.
+- `/world info` and the world list show PVP as "Enabled" only when both the setting and the rule are on.
+- With several servers on one database, this server reads a PvP setting changed on another server after its own next change to
+  any setting of that world, or after a restart. The next time a player enters the world, the rule is turned off to match. A
+  rule that the module turned off is turned on again the same way, also after a restart.
+- When updating from 4.0.3 or earlier: older versions did not record that the module had turned a rule off. For a world whose
+  setting is still off, the record is added when a player enters it. If the setting was turned back on from another server
+  before that, the rule here does not turn on by itself; run `/world set <world> pvp true` once on this server.
 
 ### 📦 Installation
 
