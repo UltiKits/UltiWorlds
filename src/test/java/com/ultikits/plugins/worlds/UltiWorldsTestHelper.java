@@ -183,7 +183,10 @@ public final class UltiWorldsTestHelper {
         lenient().when(player.getExp()).thenReturn(0.5f);
         lenient().when(player.hasPermission(anyString())).thenReturn(true);
         lenient().when(player.getHealth()).thenReturn(20.0);
-        lenient().when(player.getMaxHealth()).thenReturn(20.0);
+        var maximum = new org.mockbukkit.mockbukkit.attribute.AttributeInstanceMock(
+                org.bukkit.attribute.Attribute.MAX_HEALTH, 20.0);
+        lenient().when(player.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)).thenReturn(maximum);
+        lenient().when(player.getMaxHealth()).thenAnswer(call -> maximum.getValue());
         lenient().when(player.getFoodLevel()).thenReturn(20);
         lenient().when(player.getSaturation()).thenReturn(5.0f);
 

@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -1080,6 +1081,7 @@ class InventoryIsolationServiceTest {
                     player.getUniqueId(), "world");
             inventory.setExperienceLevel(50);
             inventory.setExperiencePoints(0.75f);
+            player.getAttribute(Attribute.MAX_HEALTH).setBaseValue(40.0);
             inventory.setHealth(15.0);
             inventory.setMaxHealth(20.0);
             inventory.setFoodLevel(15);
@@ -1091,7 +1093,7 @@ class InventoryIsolationServiceTest {
 
             verify(player).setLevel(50);
             verify(player).setExp(0.75f);
-            verify(player).setMaxHealth(20.0);
+            assertThat(player.getAttribute(Attribute.MAX_HEALTH).getBaseValue()).isEqualTo(20.0);
             verify(player).setHealth(15.0);
             verify(player).setFoodLevel(15);
             verify(player).setSaturation(3.5f);
@@ -1278,7 +1280,7 @@ class InventoryIsolationServiceTest {
 
             Player player = UltiWorldsTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
             when(player.getHealth()).thenReturn(15.0);
-            when(player.getMaxHealth()).thenReturn(20.0);
+            player.getAttribute(Attribute.MAX_HEALTH).setBaseValue(24.0);
 
             WorldInventory inventory = UltiWorldsTestHelper.createSampleWorldInventory(
                     player.getUniqueId(), "world");
@@ -1288,7 +1290,7 @@ class InventoryIsolationServiceTest {
 
             inventory = writtenSnapshot();
             assertThat(inventory.getHealth()).isEqualTo(15.0);
-            assertThat(inventory.getMaxHealth()).isEqualTo(20.0);
+            assertThat(inventory.getMaxHealth()).isEqualTo(24.0);
         }
 
         @Test
@@ -1452,13 +1454,14 @@ class InventoryIsolationServiceTest {
 
             WorldInventory inventory = UltiWorldsTestHelper.createSampleWorldInventory(
                     player.getUniqueId(), "world");
+            player.getAttribute(Attribute.MAX_HEALTH).setBaseValue(40.0);
             inventory.setHealth(25.0); // higher than maxHealth
             inventory.setMaxHealth(20.0);
             mockQueryReturning(inventory);
 
             service.loadInventory(player, "world");
 
-            verify(player).setMaxHealth(20.0);
+            assertThat(player.getAttribute(Attribute.MAX_HEALTH).getBaseValue()).isEqualTo(20.0);
             verify(player).setHealth(20.0); // clamped to maxHealth
         }
 

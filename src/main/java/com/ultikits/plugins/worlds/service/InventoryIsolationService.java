@@ -15,6 +15,8 @@ import com.ultikits.ultitools.utils.ItemStackUtils;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.entity.Player;
@@ -406,7 +408,8 @@ public class InventoryIsolationService {
 
         if (parts.contains(Part.HEALTH)) {
             inv.setHealth(player.getHealth());
-            inv.setMaxHealth(player.getMaxHealth());
+            // Potions, equipment and other plugins add to this value on their own.
+            inv.setMaxHealth(player.getAttribute(Attribute.MAX_HEALTH).getBaseValue());
         }
 
         if (parts.contains(Part.HUNGER)) {
@@ -639,10 +642,6 @@ public class InventoryIsolationService {
             player.setLevel(row.getExperienceLevel());
             player.setExp(row.getExperiencePoints());
         }
-        if (parts.contains(Part.HEALTH)) {
-            player.setMaxHealth(row.getMaxHealth());
-            player.setHealth(Math.min(row.getHealth(), row.getMaxHealth()));
-        }
         if (parts.contains(Part.HUNGER)) {
             player.setFoodLevel(row.getFoodLevel());
             player.setSaturation(row.getSaturation());
@@ -652,6 +651,17 @@ public class InventoryIsolationService {
                 player.removePotionEffect(effect.getType());
             }
             state.effects().forEach(player::addPotionEffect);
+        }
+        // Last, because the restored effects can raise the maximum.
+        if (parts.contains(Part.HEALTH)) {
+            AttributeInstance maximum = player.getAttribute(Attribute.MAX_HEALTH);
+            maximum.setBaseValue(row.getMaxHealth());
+            double missing = row.getHealth() - player.getMaxHealth();
+            // The server counts restored equipment only on its next tick, and then cuts health above the maximum.
+            boolean equipmentPending = missing > 0 && parts.contains(Part.INVENTORY);
+            if (equipmentPending) maximum.setBaseValue(row.getMaxHealth() + missing);
+            player.setHealth(Math.min(row.getHealth(), player.getMaxHealth()));
+            if (equipmentPending) maximum.setBaseValue(row.getMaxHealth());
         }
     }
 
