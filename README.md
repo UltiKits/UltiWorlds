@@ -29,6 +29,17 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 - 升级前请停服[备份](#备份)隔离背包数据库。7.x 写出的物品数据不能由 6.x 读取，回退时需要升级前的备份。
 - 启用 `world_isolation.separate_effects` 时，新版可读取旧记录，但每个药水效果会写入六个字段。只支持五个字段的旧版读取这些记录时会拒绝整次背包切换。升级前请停服[备份](#备份)隔离背包数据库，所有共享该库的服务器都升级后再恢复运行。回退时恢复升级前的备份，这会丢失备份后的背包变更。
 
+### 从 3.0.0 或更早版本升级（已开启背包隔离）
+
+只在 `world_isolation.enabled` 开启时需要。3.0.0 及更早版本没有记下玩家身上的背包属于哪一组，所以玩家第一次用新版进服时，他下线的那个世界必须
+已经加载；否则主世界组保存的背包之后可能被替换。与主世界同组的世界不受影响。
+
+1. 第一次启动新版之前，停服并[备份](#备份)背包数据库、玩家数据和 `worlds.yml`，三样一起备份。
+2. 把玩家可能下线的世界都写进 `load_worlds_on_start`。启动后查看控制台，不应有提到 `load_worlds_on_start` 的加载失败警告。由别的插件在玩家
+   进服前加载好的世界不用写。
+3. 在此期间不要开启 `auto_unload.enabled`，否则空的世界会再次被卸载。
+4. 一直保持这样，直到升级前的老玩家都用新版进过一次服，而不只是第一次启动时。
+
 ### ✨ 功能特性
 
 #### 🌍 世界管理
@@ -215,6 +226,9 @@ world_isolation:
   `auto_unload.check_interval`。要重新计时，请让该选项至少关满一个检查间隔（#135）。
 - **安全落点可能在封闭的小洞里。** 出生点会伤人时，模块选最近的安全位置，不检查能不能走出去；玩家可能要挖开方块或再传送一次。管理员可以用 `/world setspawn` 指定更合适的出生点。
 - **请从真实路径运行服务器。** 创建、加载或导入存档时，若存档路径或上级目录经符号链接或 Windows junction（目录联接）重定向，模块的存档身份检查会拒绝，即使末级目录已不存在。控制台会写明原因和路径。移出已加载世界不遍历存档目录。
+- **旧版本留下的偏高的最大生命不会自动变回。** 仅在开启 `world_isolation.separate_health` 时可能遇到。用
+  `/attribute <玩家> minecraft:max_health base get` 查看当前基础值。要改回来，请让玩家在线，并在每个受影响的组的世界里各执行一次
+  `/attribute <玩家> minecraft:max_health base set 20`（20 是原版默认值，服务器用别的数值就填那个）。每个组各存一份，离开该组时保存。
 - **首次创建世界设置时，新版本用稳定 ID 防止同名重复记录；已有记录不迁移。** 已有记录的 ID 和设置会被保留。
   升级前已经存在的同名重复行不会自动合并或删除，模块仍读取存储返回的第一行；请停服[备份](#备份)数据库并人工核对这些记录，不要假定升级会修复它们。
   共享数据库的服务器应全部升级后再并发初始化此前没有设置行的世界；旧版本仍可能用随机 ID 插入重复行。
@@ -245,6 +259,19 @@ world_isolation:
 ---
 
 ## English
+
+### Upgrading from 3.0.0 or earlier with inventory isolation on
+
+Only needed while `world_isolation.enabled` is on. 3.0.0 and earlier did not record which group a player's inventory belongs to, so
+the world in which a player logged out must be loaded when that player first joins with the new version. Otherwise the inventory
+saved for the main world's group may be replaced later. Worlds in the same group as the main world are not affected.
+
+1. Before the first start of the new version, stop the server and [back up](#backup) the inventory database, the player data and
+   `worlds.yml` together.
+2. List every world in which players may have logged out in `load_worlds_on_start`. After the start, the console must not show a
+   warning that an entry of `load_worlds_on_start` could not be loaded. Worlds that another plugin loads before players join need no entry.
+3. Keep `auto_unload.enabled` off during this time, or empty worlds are unloaded again.
+4. Keep it this way until every player from before the update has joined once with the new version, not only for the first start.
 
 ### ✨ Features
 
@@ -365,6 +392,7 @@ folder as a whole; do not merge it into the current one.
 - A recovery copy (`recovery/<UUID>`) holds what the player carried. Any other row of that player in `ulti_world_inventory`, for any group or another recovery copy, can hold the same items. Compare all of them before returning anything, and give back only what no other row holds.
 - After a `separate_*` option is turned on again, players keep what they carry until they next change groups. It is then saved to the group it belonged to before the option was turned off. This needs a record made while the option is on: for players who have not joined with this version before the option is turned off, stop the server and [back up](#backup) the inventory database first, because items can still be duplicated or overwritten (#133). If nobody can enter that group any more, because its world was deleted or the groups were changed, the contents become a recovery copy and the player and the console are given its key.
 - Rolling back to 3.0.0, playing, and upgrading again overwrites the saved inventory of a group. 3.0.0 does not update the ownership records in the player data, so after the second upgrade the module saves what the player carries to the wrong group. Before upgrading, stop the server and [back up](#backup) the inventory database, the player data (`players/data` in the main world folder, or `playerdata` in the older layout; if both exist, back up both) and `plugins/UltiTools/pluginConfig/UltiWorlds/config/worlds.yml` together, and restore all three when you roll back. Do not only swap the JAR (#133). With isolation on, 4.0.0 rewrites `worlds.yml` and puts an ID such as `group_0=` before each group; with the rewritten file, 3.0.0 takes the first world of each group out of the group.
+- A maximum health that an earlier version left too high does not go back by itself. This concerns only servers with `world_isolation.separate_health` on. `/attribute <player> minecraft:max_health base get` shows the current base value. To repair it, run `/attribute <player> minecraft:max_health base set 20` while the player is online, once in a world of each affected group (20 is the vanilla default; use your server's value if it differs). Each group keeps its own value, saved when the player leaves the group.
 - Duplicate rows already stored for one player and inventory group are not merged. New rows use a stable ID derived from the player and group, and existing rows keep theirs. If a duplicate exists, the module still reads the first row the storage returns; stop the server, [back up](#backup) the database and compare the rows by hand (#132).
 - Stop the server and [back up](#backup) the isolated inventory database before upgrading. The item data written by 7.x cannot be read by 6.x; restore the pre-upgrade backup if you roll back.
 - With `world_isolation.separate_effects` enabled, this build reads older records and writes six fields per potion effect. When older builds that accept at most five fields read these records, the entire inventory swap fails. Stop the servers and [back up](#backup) the isolated inventory database before upgrading, and upgrade all servers sharing it before resuming play. For rollback, restore the pre-upgrade backup. This discards inventory changes made since the backup.

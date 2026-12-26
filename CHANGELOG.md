@@ -5,6 +5,75 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [4.0.4] - 2026-12-26
+
+Requires UltiTools-API 7.8.0 or later. When updating from 4.0.1, 4.0.2 or 4.0.3, replace the module JAR and restart the
+server, and read the upgrade notes below. When updating from a version before 4.0.1, first read each of these changelog
+sections that is newer than your version, in this order:
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#401---2026-12-25)
+
+Where those sections ask you to back up or restore, follow the [backup steps in the README](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/README.md#backup): stop the
+server first, and include every place where the module keeps data.
+
+需要 UltiTools-API 7.8.0 或更高版本。从 4.0.1、4.0.2 或 4.0.3 升级时，替换模块 JAR 并重启服务器，并阅读下面的升级说明。从 4.0.1 以前的版本升级时，
+请先按顺序阅读下列更新日志中比你当前版本新的各节：
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/CHANGELOG.md#401---2026-12-25)
+
+这些章节要求备份或还原时，请按 [README 的备份步骤](https://github.com/UltiKits/UltiWorlds/blob/v4.0.4/README.md#备份)操作：先停服，并包含模块存放数据的每个位置。
+
+### Upgrade notes
+
+- Only with `world_isolation.enabled` on, when you update from 3.0.0 or earlier, or did so before and some players have not joined
+  since: 3.0.0 and earlier did not record which group a player's inventory belongs to, so the world in which a player logged out
+  must be loaded when that player first joins with the new version. Otherwise the inventory saved for the main world's group may be
+  replaced later. Worlds in the same group as the main world are not affected. What to do:
+  - Before the first start of the new version, stop the server and back up the inventory database, the player data and `worlds.yml`
+    together.
+  - List every world in which players may have logged out in `load_worlds_on_start`, and check that the console shows no warning that
+    an entry could not be loaded. Worlds that another plugin loads before players join need no entry. Keep `auto_unload.enabled` off.
+  - Keep it this way until every player from before the update has joined once with the new version, not only for the first start.
+- 仅在开启 `world_isolation.enabled`，并且从 3.0.0 或更早版本升级（或以前这样升级过、之后还有玩家没进过服）时需要：3.0.0 及更早版本没有记下
+  玩家身上的背包属于哪一组，所以玩家第一次用新版进服时，他下线的那个世界必须已经加载；否则主世界组保存的背包之后可能被替换。与主世界同组的
+  世界不受影响。请这样做：
+  - 第一次启动新版之前，停服并一起备份背包数据库、玩家数据和 `worlds.yml`。
+  - 把玩家可能下线的世界都写进 `load_worlds_on_start`，并确认控制台没有条目加载失败的警告。由别的插件在玩家进服前加载好的世界不用写。
+    不要开启 `auto_unload.enabled`。
+  - 一直保持这样，直到升级前的老玩家都用新版进过一次服，而不只是第一次启动时。
+- If several servers share one database: older versions did not record that the module had turned off a world's PvP rule. The record
+  is added when a player enters a world whose `pvp` setting is off. If the setting was turned back on from another server before
+  that, run `/world set <world> pvp true` once on this server.
+- 多台服务器共用数据库时：旧版本没有记下世界的 PvP 规则是由模块关掉的。`pvp` 设置为关的世界，有玩家进入时会补上记录。如果在那之前设置已在
+  别的服务器改回开，请在本服执行一次 `/world set <世界> pvp true`。
+- If `world_isolation.separate_health` is on (it is off by default): a maximum health that an earlier version left too high does not
+  go back by itself. While the player is online, run `/attribute <player> minecraft:max_health base set 20` once in a world of each
+  affected group; use your server's value if it is not 20. Each group keeps its own value.
+- 开启了 `world_isolation.separate_health`（默认关闭）时：旧版本留下的偏高的最大生命不会自动变回。请在玩家在线时，到每个受影响的组的世界里各执行一次
+  `/attribute <玩家> minecraft:max_health base set 20`；服务器用的不是 20 就填自己的数值。每个组各存一份。
+
+### Fixed
+
+- PvP that was turned off with `/gamerule` or by another plugin now stays off when players enter the world. A `pvp` setting that is
+  off still turns the world's PvP rule off when a player enters, and `/world set <world> pvp true|false` still changes the rule at
+  once (UltiKits/UltiWorlds#160).
+- 用 `/gamerule` 或其他插件关掉的 PvP，现在在玩家进入该世界后仍然保持关闭。`pvp` 设置为关时，玩家进入仍会关掉该世界的 PvP 规则；
+  `/world set <世界> pvp true|false` 仍然立即修改规则（UltiKits/UltiWorlds#160）。
+- `/world info` and the world list now show PVP as "Enabled" only when both the setting and the world's own PvP rule are on
+  (UltiKits/UltiWorlds#160).
+- `/world info` 和世界列表里的 PVP，现在只有设置和世界自身的规则都为开时才显示“已启用”（UltiKits/UltiWorlds#160）。
+- With `world_isolation.separate_health` on, each group now stores and restores the base value of maximum health. Bonuses from potions,
+  equipment and other plugins are counted on top of it, and current health above the base value is kept
+  (UltiKits/UltiWorlds#160).
+- 开启 `world_isolation.separate_health` 时，现在每个组保存和恢复的是最大生命的基础值，药水、装备和其他插件的加成另外计算；高于基础值的
+  当前生命会保留（UltiKits/UltiWorlds#160）。
+
 ## [4.0.3] - 2026-12-25
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.1 or 4.0.2, replace the module JAR and restart the server; no
