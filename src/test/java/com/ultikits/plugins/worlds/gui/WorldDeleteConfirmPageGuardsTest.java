@@ -1,6 +1,10 @@
 package com.ultikits.plugins.worlds.gui;
 
 import com.ultikits.plugins.worlds.UltiWorlds;
+import com.ultikits.plugins.worlds.commands.WorldCommand;
+import com.ultikits.plugins.worlds.testsupport.DeleteDialogs;
+import com.ultikits.plugins.worlds.testsupport.DeleteDialogs.Dialog;
+import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.service.DeleteConfirmationWindow;
 import com.ultikits.plugins.worlds.service.WorldService;
@@ -15,12 +19,6 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.MessageKey;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import org.bukkit.Material;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryAction;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.inventory.InventoryView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -34,8 +32,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @UltiToolsTest(UltiWorlds.class)
 class WorldDeleteConfirmPageGuardsTest {
-    private static final int OK = 23;
-    private static final int CANCEL = 21;
+    @Autowired
+    private WorldCommand command;
+    private DeleteDialogs dialogs;
+
+    @org.junit.jupiter.api.AfterEach
+    void restoreUi() throws Exception {
+        if (dialogs != null) {
+            dialogs.close();
+        }
+    }
+
     private static final String WORLD = "scratchw";
 
     @Autowired
@@ -52,7 +59,7 @@ class WorldDeleteConfirmPageGuardsTest {
     }
 
     @BeforeEach
-    void setUp(ServerMock server) {
+    void setUp(ServerMock server) throws Exception {
         UltiTools.getInstance().getConfig().set("language", "en");
         calls = (WorldDeletion) worlds;
         calls.reset();
@@ -62,105 +69,110 @@ class WorldDeleteConfirmPageGuardsTest {
         player = server.addPlayer();
         player.setOp(true);
         time = new TestTime(server);
+        dialogs = new DeleteDialogs(command);
     }
 
     @Test
     void deletesAtMostOnce(ServerMock server) {
-        InventoryView window = open(server);
-        click(server, window, OK);
+        Dialog window = open(server);
+        click(window, true);
         assertThat(calls.deletions).containsExactly(WORLD);
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).containsExactly(WORLD);
         assertReply("worlds.world.delete.success", Arg.string("world", WORLD), Arg.string("path", WORLD));
     }
 
     @Test
     void confirmWithoutThePermissionDeletesNothing(ServerMock server) {
-        InventoryView window = open(server);
+        Dialog window = open(server);
         player.setOp(false);
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).isEmpty();
         assertReply("worlds.error.no_command_permission", Arg.string("permission", "ultiworlds.admin.delete"));
     }
 
     @Test
     void anOkAfterCloseDeletesNothing(ServerMock server) {
-        InventoryView window = open(server);
-        player.closeInventory();
-        click(server, window, OK);
+        Dialog window = open(server);
+        window.dismiss(CloseReason.PLAYER);
+        click(window, true);
         assertThat(calls.deletions).isEmpty();
         assertThat(player.nextComponentMessage()).isNull();
     }
 
     @Test
-    void anOkSlotClickInThePlayersOwnInventoryDeletesNothing(ServerMock server) {
-        InventoryView window = open(server);
-        click(server, window, bottomSlot(window, OK));
+    void timeoutReportsExpiryWithoutAnAnswer(ServerMock server) {
+        Dialog window = open(server);
+        window.dismiss(CloseReason.TIMED_OUT);
+        time.advanceTicks(1);
         assertThat(calls.deletions).isEmpty();
-        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(window.getTopInventory());
+        assertReply("worlds.world.delete.expired", Arg.string("world", WORLD),
+                Arg.number("seconds", DeleteConfirmationWindow.WINDOW_SECONDS));
     }
 
     @Test
-    void anOkClickInThePagesOwnInventoryDeletes(ServerMock server) {
-        InventoryView window = open(server);
-        click(server, window, bottomSlot(window, OK));
+    void onlyTheLatestDialogCanConfirm(ServerMock server) {
+        Dialog old = open(server);
+        Dialog current = open(server);
+        click(old, true);
         assertThat(calls.deletions).isEmpty();
-        click(server, window, OK);
+        assertThat(current.result()).isNotDone();
+        click(current, true);
         assertThat(calls.deletions).containsExactly(WORLD);
     }
 
     @Test
     void confirmWithThePermissionDeletes(ServerMock server) {
-        InventoryView window = open(server);
+        Dialog window = open(server);
         assertThat(player.hasPermission("ultiworlds.admin.delete")).isTrue();
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).containsExactly(WORLD);
         assertReply("worlds.world.delete.success", Arg.string("world", WORLD), Arg.string("path", WORLD));
     }
 
     @Test
     void failedDeletionReportsOnlyFailureAndClosesThePage(ServerMock server) {
-        InventoryView window = open(server);
+        Dialog window = open(server);
         calls.succeeds = false;
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).containsExactly(WORLD);
-        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(window.getTopInventory());
+        assertThat(window.result()).isDone();
         assertReply("worlds.world.delete.failed");
     }
 
     @Test
     void cancelClosesWithoutDeleting(ServerMock server) {
-        InventoryView window = open(server);
-        click(server, window, CANCEL);
-        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(window.getTopInventory());
-        click(server, window, OK);
+        Dialog window = open(server);
+        click(window, false);
+        assertThat(window.result()).isDone();
+        click(window, true);
         assertThat(calls.deletions).isEmpty();
         assertReply("worlds.command.delete.cancelled");
     }
 
     @Test
     void aNowProtectedWorldCannotBeDeleted(ServerMock server) {
-        InventoryView window = open(server);
+        Dialog window = open(server);
         calls.protectedNow = true;
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).isEmpty();
         assertReply("worlds.world.delete.protected", Arg.string("world", WORLD));
     }
 
     @Test
     void aNowDefaultWorldCannotBeDeleted(ServerMock server) {
-        InventoryView window = open(server);
+        Dialog window = open(server);
         calls.config.setDefaultWorld("SCRATCHW");
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).isEmpty();
         assertReply("worlds.world.delete.default");
     }
 
     @Test
     void expiresAfterThirtySeconds(ServerMock server) {
-        InventoryView window = open(server);
+        Dialog window = open(server);
         calls.now += DeleteConfirmationWindow.WINDOW_MILLIS + 1;
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).isEmpty();
         assertReply("worlds.world.delete.expired", Arg.string("world", WORLD),
                 Arg.number("seconds", DeleteConfirmationWindow.WINDOW_SECONDS));
@@ -168,39 +180,26 @@ class WorldDeleteConfirmPageGuardsTest {
 
     @Test
     void refusesAnOlderWindowAfterAnotherDeletionStarts(ServerMock server) {
-        InventoryView window = open(server);
+        Dialog window = open(server);
         calls.now++;
         worlds.getDeleteConfirmationWindow().invalidate("SCRATCHW");
-        click(server, window, OK);
+        click(window, true);
         assertThat(calls.deletions).isEmpty();
         assertReply("worlds.world.delete.invalidated", Arg.string("world", WORLD));
     }
 
-    private InventoryView open(ServerMock server) {
+    private Dialog open(ServerMock server) {
         assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
         assertThat(calls.deletions).isEmpty();
         time.advanceTicks(1);
-        InventoryView window = player.getOpenInventory();
-        assertThat(window.getTopInventory().getSize()).isEqualTo(27);
-        assertThat(window.getTopInventory().getItem(OK).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
-        assertThat(window.getTopInventory().getItem(CANCEL).getType()).isEqualTo(Material.RED_STAINED_GLASS_PANE);
+        Dialog window = dialogs.shownTo(player);
+        assertThat(window.options().timeout()).contains(java.time.Duration.ofSeconds(DeleteConfirmationWindow.WINDOW_SECONDS));
         assertThat(player.nextComponentMessage()).isNull();
         return window;
     }
 
-    private static int bottomSlot(InventoryView window, int slot) {
-        for (int raw = window.getTopInventory().getSize(); raw < window.countSlots(); raw++) {
-            if (window.convertSlot(raw) == slot) {
-                return raw;
-            }
-        }
-        throw new AssertionError("No raw slot corresponds to the requested bottom inventory slot");
-    }
-
-    private void click(ServerMock server, InventoryView window, int rawSlot) {
-        var click = new InventoryClickEvent(window, InventoryType.SlotType.CONTAINER, rawSlot,
-                ClickType.LEFT, InventoryAction.PICKUP_ALL);
-        server.getPluginManager().callEvent(click);
+    private void click(Dialog window, boolean confirm) {
+        window.answer(confirm);
         time.advanceTicks(1);
     }
 

@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- Players now confirm `/world delete` in a dialog that names the world and explains that the save stays on disk. The dialog reports expiry after 30 seconds. Console confirmation is unchanged.
+- 玩家执行 `/world delete` 时，对话框会显示世界名并说明存档会保留。30 秒超时后会提示确认已过期。控制台确认方式不变。
+
 ## [4.0.4] - 2026-12-26
 
 Requires UltiTools-API 7.8.0 or later. When updating from 4.0.1, 4.0.2 or 4.0.3, replace the module JAR and restart the

@@ -1,6 +1,8 @@
 package com.ultikits.plugins.worlds.commands;
 
 import com.ultikits.plugins.worlds.UltiWorlds;
+import com.ultikits.plugins.worlds.testsupport.DeleteDialogs;
+import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
@@ -15,7 +17,6 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.bukkit.Material;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
@@ -476,21 +477,22 @@ class WorldCommandConsoleDeleteTest {
     }
 
     @Test
-    void aPlayerStillGetsTheWindow() {
-        var player = server.addPlayer();
-        player.setOp(true);
-        var time = new TestTime(server);
-        assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
-        time.advanceTicks(1);
-        var first = player.getOpenInventory().getTopInventory();
-        assertThat(first.getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
-        assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
-        time.advanceTicks(1);
-        var second = player.getOpenInventory().getTopInventory();
-        assertThat(second).isNotSameAs(first);
-        assertThat(second.getItem(23).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
-        assertThat(path(WORLD)).isDirectory();
-        assertThat(player.nextComponentMessage()).isNull();
+    void aPlayerStillGetsTheWindow() throws Exception {
+        try (var dialogs = new DeleteDialogs(command)) {
+            var player = server.addPlayer();
+            player.setOp(true);
+            var time = new TestTime(server);
+            assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
+            time.advanceTicks(1);
+            var first = dialogs.shownTo(player);
+            assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
+            time.advanceTicks(1);
+            var second = dialogs.shownTo(player);
+            assertThat(second).isNotSameAs(first);
+            assertThat(first.result().join()).isEqualTo(new com.ultikits.ultitools.ui.UiResult.Closed<>(CloseReason.REPLACED));
+            assertThat(path(WORLD)).isDirectory();
+            assertThat(player.nextComponentMessage()).isNull();
+        }
     }
 
     private void assertRefused(CommandSender sender) {
