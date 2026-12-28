@@ -61,8 +61,12 @@ public final class WorldDeleteConfirmPage {
                 } else {
                     messages.send(player, messages.key("worlds.command.delete.cancelled"));
                 }
-            } else if (result instanceof UiResult.Closed<Boolean> closed && closed.reason() == CloseReason.TIMED_OUT) {
-                expired(world);
+            } else if (result instanceof UiResult.Closed<Boolean> closed) {
+                if (closed.reason() == CloseReason.TIMED_OUT) {
+                    expired(world);
+                } else if (closed.reason() == CloseReason.UNSUPPORTED) {
+                    messages.send(player, messages.key("worlds.gui.delete.unavailable"), world);
+                }
             }
         }, scheduler.entity(player)).exceptionally(error -> {
             Throwable cause = error instanceof CompletionException ? error.getCause() : error;

@@ -21,6 +21,9 @@ import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockbukkit.mockbukkit.entity.PlayerMock;
 
@@ -91,23 +94,35 @@ class WorldDeleteConfirmPageGuardsTest {
         assertReply("worlds.error.no_command_permission", Arg.string("permission", "ultiworlds.admin.delete"));
     }
 
-    @Test
-    void anOkAfterCloseDeletesNothing(ServerMock server) {
+    @ParameterizedTest
+    @EnumSource(CloseReason.class)
+    void closedDialogsIgnoreLateConfirmation(CloseReason reason, ServerMock server) {
         Dialog window = open(server);
-        window.dismiss(CloseReason.PLAYER);
+        window.dismiss(reason);
+        time.advanceTicks(1);
         click(window, true);
         assertThat(calls.deletions).isEmpty();
-        assertThat(player.nextComponentMessage()).isNull();
+        switch (reason) {
+            case TIMED_OUT -> assertReply("worlds.world.delete.expired", Arg.string("world", WORLD),
+                    Arg.number("seconds", DeleteConfirmationWindow.WINDOW_SECONDS));
+            case UNSUPPORTED -> assertReply("worlds.gui.delete.unavailable", Arg.string("world", WORLD));
+            default -> assertThat(player.nextComponentMessage()).isNull();
+        }
     }
 
-    @Test
-    void timeoutReportsExpiryWithoutAnAnswer(ServerMock server) {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void offlinePlayerCannotConfirm(boolean answerBeforeDisconnect, ServerMock server) {
         Dialog window = open(server);
-        window.dismiss(CloseReason.TIMED_OUT);
+        if (answerBeforeDisconnect) {
+            window.answer(true);
+        }
+        assertThat(player.disconnect()).isTrue();
+        if (!answerBeforeDisconnect) {
+            window.answer(true);
+        }
         time.advanceTicks(1);
         assertThat(calls.deletions).isEmpty();
-        assertReply("worlds.world.delete.expired", Arg.string("world", WORLD),
-                Arg.number("seconds", DeleteConfirmationWindow.WINDOW_SECONDS));
     }
 
     @Test

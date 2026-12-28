@@ -21,7 +21,7 @@ container that already has the migrated dimension.
 
 ## World Removal No Longer Deletes Saves
 
-In 7.x, `/world delete <name>` and its confirmation menu ask Paper to save and unload the world,
+In 7.x, `/world delete <name>` and its confirmation dialog ask Paper to save and unload the world,
 then remove its entry in `load_worlds_on_start` and its world settings row. Names, permission,
 confirmation rules and built-in or protected-world refusals are unchanged. An already unloaded world
 can be reopened for removal only from a verified location record; removal does not trigger legacy import.
