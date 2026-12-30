@@ -110,7 +110,7 @@ worlds.world.delete.invalidated: "<reset><red>A later removal was attempted for 
 worlds.world.delete.sender_not_allowed: "<reset><red>Only a player or the server console can delete a world."
 worlds.world.set.invalid_option: "<reset><red>Invalid option! Use: pvp, monsters, animals, weather, hidden, locked, blocked, autoUnload, protectBreak, protectPlace, protectInteract, protectExplosion, displayname, description, icon, difficulty"
 worlds.world.set.success: "<reset><green>Set <option> = <value> for world <world>"
-worlds.world.set.invalid_icon: "<reset><red>Unknown item '<value>': the icon must be an item name, such as GRASS_BLOCK."
+worlds.world.set.invalid_icon: "<reset><red>Unknown item '<value>': the icon must be an item name, such as EMERALD."
 worlds.world.protect.enabled: "<reset><green>Full protection enabled for world <world>"
 worlds.world.protect.disabled: "<reset><yellow>All protection disabled for world <world>"
 worlds.world.block.kicked: "<reset><red>World <world> has been blocked, you have been teleported out"

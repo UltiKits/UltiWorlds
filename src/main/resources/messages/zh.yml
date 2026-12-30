@@ -110,7 +110,7 @@ worlds.world.delete.invalidated: "<reset><red>此确认发出后，世界 <world
 worlds.world.delete.sender_not_allowed: "<reset><red>只有玩家或服务器控制台可以删除世界。"
 worlds.world.set.invalid_option: "<reset><red>无效的选项！可用：pvp、monsters、animals、weather、hidden、locked、blocked、autoUnload、protectBreak、protectPlace、protectInteract、protectExplosion、displayname、description、icon、difficulty"
 worlds.world.set.success: "<reset><green>已将世界 <world> 的 <option> 设置为 <value>"
-worlds.world.set.invalid_icon: "<reset><red>未知的物品 '<value>'：图标必须是物品名，例如 GRASS_BLOCK。"
+worlds.world.set.invalid_icon: "<reset><red>未知的物品 '<value>'：图标必须是物品名，例如 EMERALD。"
 worlds.world.protect.enabled: "<reset><green>已为世界 <world> 启用完整保护"
 worlds.world.protect.disabled: "<reset><yellow>已禁用世界 <world> 的所有保护"
 worlds.world.block.kicked: "<reset><red>世界 <world> 已被禁止进入，你已被传送出该世界"

@@ -146,11 +146,21 @@ class WorldListPageTest {
         assertThat(dialogs.current(player)).isEmpty();
     }
 
-    @Test
-    void honorsStoredGrassBlock(ServerMock server) {
-        WorldMock world = addWorld(server, World.Environment.NETHER);
-        worlds.changeSettings(world.getName(), settings -> settings.setIcon("GRASS_BLOCK"));
-        assertThat(display(render(), world).icon()).isEqualTo(Material.GRASS_BLOCK);
+    @ParameterizedTest
+    @CsvSource({"NORMAL,GRASS_BLOCK,OAK_SAPLING", "NETHER,GRASS_BLOCK,OAK_SAPLING", "THE_END,GRASS_BLOCK,OAK_SAPLING",
+            "NORMAL,CHEST,BUNDLE", "NORMAL,TRAPPED_CHEST,BUNDLE", "NORMAL,BARREL,BUNDLE", "NORMAL,ENDER_CHEST,ENDER_PEARL",
+            "NORMAL,TNT,FIRE_CHARGE", "NORMAL,COMPASS,MAP", "NORMAL,CLOCK,MAP", "NORMAL,SHIELD,IRON_HELMET",
+            "NORMAL,PLAYER_HEAD,LEATHER_HELMET", "NORMAL,EMERALD,EMERALD"})
+    void substitutesMissingPanelIconsWithoutChangingSettings(World.Environment environment, String stored,
+                                                             Material expected, ServerMock server) {
+        WorldMock world = addWorld(server, environment);
+        worlds.changeSettings(world.getName(), settings -> settings.setIcon(stored));
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        try (var nodes = org.mockito.Mockito.mockStatic(Node.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            page.layout(new WorldListPage.Page(1));
+            nodes.verify(() -> Node.icon(com.ultikits.ultitools.ui.UiIcon.item(expected), 16));
+        }
+        assertThat(worlds.getOrCreateSettings(world.getName()).getIcon()).isEqualTo(stored);
     }
 
     @ParameterizedTest

@@ -111,7 +111,7 @@ public final class WorldListPage {
         Info info = info(world);
         Component name = messages.render(info.name(), player);
         Text panelName = Text.plain(LegacyConfigText.plain(name).replaceAll("\\R", " "));
-        var content = Node.<Action>row(3, Node.icon(UiIcon.item(info.icon()), 16),
+        var content = Node.<Action>row(3, Node.icon(UiIcon.item(panelIcon(info.icon())), 16),
                 Node.flexible(Node.column(0, Node.<Action>text(panelName).overflow(Node.Overflow.ELLIPSIS),
                         Badge.<Action>of(info.detail()).style(BadgePart.BODY, (style, state) -> style.padding(1))
                                 .style(BadgePart.LABEL, (style, state) -> style.fontSize(FontSize.SMALL)))));
@@ -124,6 +124,20 @@ public final class WorldListPage {
         Text tooltip = Text.literal(hint);
         plain.option(ChoiceOption.<Action>builder(visit, info.name()).detail(info.detail()).tooltip(tooltip).build());
         return Node.target(panelName, visit, card).key("world-" + world.getUID()).hint(Text.literal(panelHint(hint)));
+    }
+
+    // Common stored items without a flat sprite in the 7.15 panel pack.
+    private static Material panelIcon(Material icon) {
+        return switch (icon) {
+            case GRASS_BLOCK -> Material.OAK_SAPLING;
+            case CHEST, TRAPPED_CHEST, BARREL -> Material.BUNDLE;
+            case ENDER_CHEST -> Material.ENDER_PEARL;
+            case TNT -> Material.FIRE_CHARGE;
+            case COMPASS, CLOCK -> Material.MAP;
+            case SHIELD -> Material.IRON_HELMET;
+            case PLAYER_HEAD -> Material.LEATHER_HELMET;
+            default -> icon;
+        };
     }
 
     // The panel renderer checks even hover-only text for unsupported decorations.

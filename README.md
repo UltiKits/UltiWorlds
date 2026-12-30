@@ -121,7 +121,7 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 | `protectExplosion` | true/false | 禁止爆炸破坏 |
 | `displayname` | 文本 | 显示名称，可用 `&` 颜色代码 |
 | `description` | 文本 | 世界描述 |
-| `icon` | Material | GUI 图标 |
+| `icon` | Material | GUI 图标。部分立体物品在面板中会显示替代图标或留空，可改用平面物品（如 `EMERALD`）。 |
 
 #### PvP 设置怎么生效
 
