@@ -242,15 +242,15 @@ public class WorldCommand extends BaseCommandExecutor {
         }
 
         if (sender instanceof Player) {
-            // Only confirming this page removes the world from management; cancelling or closing it
-            // takes no action (UltiKits/UltiWorlds#19). The page rechecks permission and protection.
+            // Only confirming this dialog removes the world from management; cancelling or closing it
+            // takes no action (UltiKits/UltiWorlds#19). The dialog rechecks permission and protection.
             new WorldDeleteConfirmPage((Player) sender, worldService, name, ui, scheduler, messages).open();
             return;
         }
 
-        // The console cannot use the page, so it confirms by repeating this exact command within
+        // The console cannot use the dialog, so it confirms by repeating this exact command within
         // the window. Every check above has run again on the repeat before this point.
-        // The window and the record of deletions are the ones the player's page uses: a request
+        // The window and the record of deletions are the ones the player's dialog uses: a request
         // made before this module deleted a world by this name confirms nothing.
         ConsoleDeleteConfirmations.Outcome outcome = consoleDeleteConfirmations.confirm(
             sender.getName(), name, worldService.getDeleteConfirmationWindow());

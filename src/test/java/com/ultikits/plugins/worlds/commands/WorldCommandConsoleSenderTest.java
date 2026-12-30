@@ -13,6 +13,7 @@ import com.ultikits.ultitools.annotations.command.CmdMapping;
 import com.ultikits.ultitools.annotations.command.CmdTarget;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 
@@ -183,7 +184,7 @@ class WorldCommandConsoleSenderTest {
     @ParameterizedTest(name = "player: /world {0}")
     @MethodSource("otherTwenty")
     @DisplayName("control: a player with the same arguments is not refused by the sender gate")
-    void aPlayerIsStillAdmittedByEveryOtherMapping(String format, String[] args, ServerMock server) {
+    void aPlayerIsStillAdmittedByEveryOtherMapping(String format, String[] args, ServerMock server, TestDialogs dialogs) {
         var player = server.addPlayer();
         player.setOp(true);
         assertThat(server.dispatchCommand(player, command(args))).isTrue();
@@ -199,8 +200,7 @@ class WorldCommandConsoleSenderTest {
                     .doesNotContain(messages.render(messages.key("worlds.help.delete_console"), player));
         } else if (format.isEmpty()) {
             new TestTime(server).advanceTicks(1);
-            assertThat(player.getOpenInventory().getTopInventory()).isNotNull();
-            assertThat(player.getOpenInventory().getTopInventory().getSize()).isEqualTo(54);
+            assertThat(dialogs.current(player).orElseThrow().title()).isEqualTo("World List");
         } else {
             assertThat(!sent.isEmpty() || player.isConversing())
                     .as("the player command produced a reply or conversation").isTrue();

@@ -5,11 +5,8 @@ import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import org.bukkit.World;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryAction;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryType;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockbukkit.mockbukkit.ServerMock;
@@ -23,7 +20,7 @@ class WorldListDispatchTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void clickTeleportsAfterTheEventButNotIfThePlayerClosesFirst(boolean close, ServerMock server) {
+    void clickTeleportsAfterTheEventButNotIfThePlayerClosesFirst(boolean close, ServerMock server, TestDialogs dialogs) {
         World lobby = server.addSimpleWorld("list_lobby");
         World target = server.addSimpleWorld("list_target");
         var player = server.addPlayer();
@@ -35,21 +32,18 @@ class WorldListDispatchTest {
         TestTime time = new TestTime(server);
         assertThat(server.dispatchCommand(player, "world")).isTrue();
         time.advanceTicks(1);
-        var menu = player.getOpenInventory().getTopInventory();
-        assertThat(menu.getSize()).isEqualTo(54);
-        assertThat(menu.getItem(targetSlot)).isNotNull();
-        var click = new InventoryClickEvent(player.getOpenInventory(), InventoryType.SlotType.CONTAINER,
-                targetSlot, ClickType.LEFT, InventoryAction.PICKUP_ALL);
-        server.getPluginManager().callEvent(click);
-        assertThat(click.isCancelled()).isTrue();
-        assertThat(player.getWorld()).isSameAs(lobby);
+        assertThat(dialogs.current(player)).isPresent();
         if (close) {
-            player.closeInventory();
+            dialogs.close(player);
+        } else if (dialogs.layout(player).isPresent()) {
+            dialogs.clickKey(player, "world-" + target.getUID());
+        } else {
+            dialogs.click(player, new WorldListPage.Visit(target.getUID(), target.getName()));
         }
-
-        time.advanceTicks(1);
+        assertThat(player.getWorld()).isSameAs(lobby);
+        time.advanceTicks(5);
         assertThat(player.getWorld()).isSameAs(close ? lobby : target);
-        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(menu);
+        assertThat(dialogs.current(player)).isEmpty();
         if (close) {
             time.advanceTicks(2);
             assertThat(player.getWorld()).isSameAs(lobby);

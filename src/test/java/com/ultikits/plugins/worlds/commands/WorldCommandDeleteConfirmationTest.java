@@ -1,6 +1,9 @@
 package com.ultikits.plugins.worlds.commands;
 
 import com.ultikits.plugins.worlds.UltiWorlds;
+import com.ultikits.plugins.worlds.testsupport.DeleteDialogs;
+import com.ultikits.plugins.worlds.testsupport.DeleteDialogs.Dialog;
+import com.ultikits.ultitools.ui.CloseReason;
 import com.ultikits.plugins.worlds.config.WorldConfig;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.WorldService;
@@ -16,12 +19,6 @@ import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
-import org.bukkit.Material;
-import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryAction;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.inventory.InventoryView;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,8 +45,17 @@ import static org.mockito.Mockito.when;
 class WorldCommandDeleteConfirmationTest {
     private static final String WORLD = "scratchw";
     private static final String MAIN = DeleteTestStorage.MAIN;
-    private static final int OK = 23;
-    private static final int CANCEL = 21;
+    @Autowired
+    private WorldCommand command;
+    private DeleteDialogs dialogs;
+
+    @org.junit.jupiter.api.AfterEach
+    void restoreUi() throws Exception {
+        if (dialogs != null) {
+            dialogs.close();
+        }
+    }
+
 
     @Autowired
     private WorldConfig config;
@@ -76,13 +82,11 @@ class WorldCommandDeleteConfirmationTest {
         player = server.addPlayer();
         player.setOp(true);
         time = new TestTime(server);
+        dialogs = new DeleteDialogs(command);
     }
 
     @AfterEach
     void tearDown() throws Exception {
-        if (player != null) {
-            player.closeInventory();
-        }
         if (storage != null) {
             storage.close();
         }
@@ -90,8 +94,8 @@ class WorldCommandDeleteConfirmationTest {
 
     @Test
     void deleteOpensTheConfirmationPageAndDeletesNothingYet() {
-        InventoryView page = open();
-        assertThat(page.getTitle()).contains("Remove from UltiWorlds: " + WORLD);
+        Dialog page = open();
+        assertThat(plain(page.intent().title())).contains("Remove from UltiWorlds: " + WORLD);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertThat(player.nextComponentMessage()).isNull();
@@ -103,7 +107,7 @@ class WorldCommandDeleteConfirmationTest {
         assertThat(worlds.unloadWorld(WORLD, true)).isTrue();
         assertThat(worlds.hasRecordedWorld(WORLD)).isTrue();
 
-        assertThat(open().getTopInventory().getSize()).isEqualTo(27);
+        open();
         assertThat(server.getWorld(WORLD)).isNull();
         assertSavePresent();
         assertThat(player.nextComponentMessage()).isNull();
@@ -111,16 +115,16 @@ class WorldCommandDeleteConfirmationTest {
 
     @Test
     void confirmingUnloadsTheWorldAndReportsTheIntactSave() {
-        click(open(), OK);
+        click(open(), true);
         assertUnloadedWithSave();
         assertRemovalReply();
     }
 
     @Test
     void cancellingDeletesNothing() {
-        InventoryView page = open();
-        click(page, CANCEL);
-        assertThat(player.getOpenInventory().getTopInventory()).isNotSameAs(page.getTopInventory());
+        Dialog page = open();
+        click(page, false);
+        assertThat(page.result()).isDone();
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.command.delete.cancelled");
@@ -128,9 +132,9 @@ class WorldCommandDeleteConfirmationTest {
 
     @Test
     void closingDeletesNothing() {
-        InventoryView page = open();
-        player.closeInventory();
-        click(page, OK);
+        Dialog page = open();
+        page.dismiss(CloseReason.PLAYER);
+        click(page, true);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertThat(player.nextComponentMessage()).isNull();
@@ -138,9 +142,9 @@ class WorldCommandDeleteConfirmationTest {
 
     @Test
     void aWorldProtectedAfterThePageOpenedIsRefusedOnConfirm() {
-        InventoryView page = open();
+        Dialog page = open();
         config.setProtectedWorlds(List.of(MAIN, WORLD));
-        click(page, OK);
+        click(page, true);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.world.delete.protected", worldArgument());
@@ -149,18 +153,18 @@ class WorldCommandDeleteConfirmationTest {
     @ParameterizedTest
     @ValueSource(longs = {29_000, 30_000})
     void okInsideOrAtTheBoundaryDeletes(long elapsed) {
-        InventoryView page = open();
+        Dialog page = open();
         storage.advanceMillis(elapsed);
-        click(page, OK);
+        click(page, true);
         assertUnloadedWithSave();
         assertRemovalReply();
     }
 
     @Test
     void anOkAfterTheWindowDeletesNothing() {
-        InventoryView page = open();
+        Dialog page = open();
         storage.advanceMillis(30_001);
-        click(page, OK);
+        click(page, true);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.world.delete.expired", worldArgument(), Arg.number("seconds", 30));
@@ -168,13 +172,13 @@ class WorldCommandDeleteConfirmationTest {
 
     @Test
     void aPageVoidedByAnInModuleDeletionDeletesNothing() throws IOException {
-        InventoryView page = open();
+        Dialog page = open();
         assertThat(worlds.deleteWorld(WORLD)).isPresent();
         assertUnloadedWithSave();
         storage.mount(WORLD);
         Path marker = Files.createFile(storage.path(WORLD).resolve("replacement.marker"));
         storage.advanceMillis(5_000);
-        click(page, OK);
+        click(page, true);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(marker).isRegularFile();
         assertReply("worlds.world.delete.invalidated", worldArgument());
@@ -183,7 +187,7 @@ class WorldCommandDeleteConfirmationTest {
     @Test
     @SuppressWarnings("unchecked")
     void aDeletionThatFailsAfterRemovingTheWorldStillVoidsEarlierPages() throws Exception {
-        InventoryView page = open();
+        Dialog page = open();
         var dataOperator = WorldService.class.getDeclaredField("dataOperator");
         dataOperator.setAccessible(true);
         Object original = dataOperator.get(worlds);
@@ -203,7 +207,7 @@ class WorldCommandDeleteConfirmationTest {
         storage.mount(WORLD);
         Path marker = Files.createFile(storage.path(WORLD).resolve("replacement.marker"));
         storage.advanceMillis(5_000);
-        click(page, OK);
+        click(page, true);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertThat(marker).isRegularFile();
         assertReply("worlds.world.delete.invalidated", worldArgument());
@@ -211,14 +215,14 @@ class WorldCommandDeleteConfirmationTest {
 
     @Test
     void aWorldReplacedOutsideTheModuleWithinTheWindowIsUnloadedWithoutDeletingItsSave() throws IOException {
-        InventoryView page = open();
+        Dialog page = open();
         var original = server.getWorld(WORLD);
         assertThat(server.unloadWorld(original, false)).isTrue();
         Path stashed = Files.move(storage.path(WORLD), temporary.resolve("stashed"));
         storage.mount(WORLD);
         assertThat(server.getWorld(WORLD).getUID()).isNotEqualTo(original.getUID());
         storage.advanceMillis(5_000);
-        click(page, OK);
+        click(page, true);
         assertUnloadedWithSave();
         assertThat(stashed.resolve("region/r.0.0.mca")).isRegularFile();
         assertRemovalReply();
@@ -226,18 +230,18 @@ class WorldCommandDeleteConfirmationTest {
 
     @Test
     void aSecondConfirmDoesNotDeleteAgain() {
-        InventoryView page = open();
-        click(page, OK);
-        click(page, OK);
+        Dialog page = open();
+        click(page, true);
+        click(page, true);
         assertUnloadedWithSave();
         assertRemovalReply();
     }
 
     @Test
     void confirmAfterThePermissionIsRevokedDeletesNothing() {
-        InventoryView page = open();
+        Dialog page = open();
         player.setOp(false);
-        click(page, OK);
+        click(page, true);
         assertThat(server.getWorld(WORLD)).isNotNull();
         assertSavePresent();
         assertReply("worlds.error.no_command_permission", Arg.string("permission", "ultiworlds.admin.delete"));
@@ -248,26 +252,26 @@ class WorldCommandDeleteConfirmationTest {
         String protectedName = "world_nether";
         storage.mount(protectedName);
         config.setProtectedWorlds(List.of(MAIN, protectedName));
-        var inventory = player.getOpenInventory().getTopInventory();
+        var beforeDialog = dialogs.current();
 
         request(MAIN);
         assertReply("worlds.world.delete.default");
-        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
+        assertThat(dialogs.current()).isSameAs(beforeDialog);
         request(protectedName);
         assertReply("worlds.world.delete.protected", Arg.string("world", protectedName));
-        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
+        assertThat(dialogs.current()).isSameAs(beforeDialog);
         request("ghost");
         assertReply("worlds.world.storage_unverified", Arg.string("world", "ghost"));
-        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
+        assertThat(dialogs.current()).isSameAs(beforeDialog);
         player.addAttachment(UltiTools.getInstance(), "ultiworlds.admin.delete", false);
         request(WORLD);
         assertReply("worlds.error.no_command_permission", Arg.string("permission", "ultiworlds.admin.delete"));
-        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
+        assertThat(dialogs.current()).isSameAs(beforeDialog);
         assertSavePresent();
         assertThat(storage.path(protectedName).resolve("region/r.0.0.mca")).isRegularFile();
 
         player.addAttachment(UltiTools.getInstance(), "ultiworlds.admin.delete", true);
-        assertThat(open().getTopInventory()).isNotSameAs(inventory);
+        assertThat(open()).isNotSameAs(beforeDialog);
     }
 
     @Test
@@ -278,7 +282,7 @@ class WorldCommandDeleteConfirmationTest {
         storage.alias("LOBBY", world);
         config.setDefaultWorld(lobby);
         config.setProtectedWorlds(List.of());
-        var before = player.getOpenInventory().getTopInventory();
+        var before = dialogs.current();
 
         assertThat(server.dispatchCommand(player, "world unload LOBBY")).isTrue();
         assertReply("worlds.world.unload.default");
@@ -287,7 +291,7 @@ class WorldCommandDeleteConfirmationTest {
 
         assertThat(server.getWorld(lobby)).isSameAs(world);
         assertThat(storage.path(lobby).resolve("region/r.0.0.mca")).isRegularFile();
-        assertThat(player.getOpenInventory().getTopInventory()).isSameAs(before);
+        assertThat(dialogs.current()).isSameAs(before);
     }
 
     @Test
@@ -295,11 +299,10 @@ class WorldCommandDeleteConfirmationTest {
         String legacy = "old.world";
         storage.mount(legacy);
         request(legacy);
-        InventoryView page = player.getOpenInventory();
-        assertThat(page.getTopInventory().getSize()).isEqualTo(27);
+        Dialog page = dialogs.shownTo(player);
         assertThat(storage.path(legacy)).isDirectory();
 
-        click(page, OK);
+        click(page, true);
 
         assertReply("worlds.world.delete.success", Arg.string("world", legacy), Arg.string("path", storage.path(legacy).toString()));
         assertThat(server.getWorld(legacy)).isNull();
@@ -311,18 +314,22 @@ class WorldCommandDeleteConfirmationTest {
         time.advanceTicks(1);
     }
 
-    private InventoryView open() {
+    private Dialog open() {
         request(WORLD);
-        var page = player.getOpenInventory();
-        assertThat(page.getTopInventory().getSize()).isEqualTo(27);
-        assertThat(page.getTopInventory().getItem(OK).getType()).isEqualTo(Material.GREEN_STAINED_GLASS_PANE);
-        assertThat(page.getTopInventory().getItem(CANCEL).getType()).isEqualTo(Material.RED_STAINED_GLASS_PANE);
+        Dialog page = dialogs.shownTo(player);
+        assertThat(plain(page.intent().yes())).isEqualTo("Remove " + WORLD);
+        assertThat(plain(page.intent().no())).isEqualTo("Cancel");
+        assertThat(plain(page.intent().body().getFirst())).contains(WORLD, "unloaded", "save will remain on disk");
         return page;
     }
 
-    private void click(InventoryView page, int slot) {
-        server.getPluginManager().callEvent(new InventoryClickEvent(page, InventoryType.SlotType.CONTAINER,
-                slot, ClickType.LEFT, InventoryAction.PICKUP_ALL));
+    private String plain(com.ultikits.ultitools.text.Text text) {
+        return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(messages.render(text, player));
+    }
+
+    private void click(Dialog page, boolean confirm) {
+        page.answer(confirm);
         time.advanceTicks(1);
     }
 

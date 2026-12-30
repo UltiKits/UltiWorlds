@@ -21,7 +21,7 @@ container that already has the migrated dimension.
 
 ## World Removal No Longer Deletes Saves
 
-In 7.x, `/world delete <name>` and its confirmation menu ask Paper to save and unload the world,
+In 7.x, `/world delete <name>` and its confirmation dialog ask Paper to save and unload the world,
 then remove its entry in `load_worlds_on_start` and its world settings row. Names, permission,
 confirmation rules and built-in or protected-world refusals are unchanged. An already unloaded world
 can be reopened for removal only from a verified location record; removal does not trigger legacy import.
@@ -83,7 +83,6 @@ requires a repeat from the local console.
 | `worlds.error.world_locked` | §c此世界已被锁定，无法进入！ | §cThis world is locked and cannot be entered! |
 | `worlds.error.world_not_found` | §c世界 %world% 不存在！ | §cWorld %world% does not exist! |
 | `worlds.gui.blocked` | 已禁止 | Blocked |
-| `worlds.gui.click_to_tp` | 点击传送到此世界 | Click to teleport to this world |
 | `worlds.gui.delete.title` | §c确认删除: %world% | §cConfirm Delete: %world% |
 | `worlds.gui.environment` | §7环境: | §7Environment: |
 | `worlds.gui.locked` | 已锁定 | Locked |

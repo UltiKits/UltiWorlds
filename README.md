@@ -2,13 +2,13 @@
 
 <div align="center">
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.15.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 [![License](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
 **UltiWorlds** 是 UltiTools-API 框架下的多世界管理模块，提供完整的世界创建、传送、保护和背包隔离功能。
 
-Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this module. /
-需要 UltiTools-API 7.8.0 或更高版本；更早的框架会拒绝加载本模块。
+Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this module. /
+需要 UltiTools-API 7.15.0 或更高版本；更早的框架会拒绝加载本模块。
 
 [English](#english) | [简体中文](#简体中文)
 
@@ -23,7 +23,7 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 - 旧 `lang/` 自定义文案不会自动导入。按[文案对照表](docs/migration-6x-to-7x.md)把自定义值抄进
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml`，改用 MiniMessage 标签和命名参数，再运行 `/ul reload UltiWorlds`。
 - `load_worlds_on_start` 和 `/world load <name>` 可让 Paper 26.3 导入主存档同级的 6.x 存档。必须有有效的 `uid.dat`、能明确辨认维度类型，且 `dimensions/` 下无同名条目。Paper 负责迁移；模块验证迁移后的目录和 UUID 后才记录。请先停服[备份](#备份)，再按[旧世界迁移步骤](docs/migration-6x-to-7x.md#legacy-world-saves)在副本上验证。
-- **7.x 的 `/world delete` 不再删除存档。** 玩家在确认页点 `OK`，或本机控制台在 30 秒内重复命令后，Paper 保存并卸载世界；UltiWorlds 清除启动加载项和世界设置，保留位置记录。成功提示和控制台日志会给出 Paper 报告的实际目录。可在游戏内用 `/world load <名称>` 核对存档的 UUID 和环境后重新加载，但不会恢复旧设置或启动加载项。服务端没有删除世界的 API，递归删除不可撤回；若确需彻底删除，请先停服并[备份](#备份)，再手动删除报告的目录。
+- **7.x 的 `/world delete` 不再删除存档。** 玩家在 30 秒内点击对话框中的`确认移出 <世界名>`，或本机控制台在 30 秒内重复命令后，Paper 保存并卸载世界；UltiWorlds 清除启动加载项和世界设置，保留位置记录。成功提示和控制台日志会给出 Paper 报告的实际目录。可在游戏内用 `/world load <名称>` 核对存档的 UUID 和环境后重新加载，但不会恢复旧设置或启动加载项。服务端没有删除世界的 API，递归删除不可撤回；若确需彻底删除，请先停服并[备份](#备份)，再手动删除报告的目录。
 - 若模块确认位置记录指向的目录已不在，`/world load <名称>` 会提示可用 `/world create <名称>` 新建；新建成功后以新 UUID 覆盖旧位置记录。若目录仍在但 UUID 不符或路径被重定向，加载和同名创建都会拒绝。若 `/world create` 打开了已验证的现有存档，回复会说明种子和世界类型参数未生效。
 - `/world create` 和 `/world delete` 都不会代替导入。新旧布局同名或环境不明确时，请离线检查备份，不要绕过拒绝。
 - 升级前请停服[备份](#备份)隔离背包数据库。7.x 写出的物品数据不能由 6.x 读取，回退时需要升级前的备份。
@@ -85,7 +85,7 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 
 | 命令 | 权限 | 描述 |
 |------|------|------|
-| `/world` | `ultiworlds.use` | 打开世界列表 GUI |
+| `/world` | `ultiworlds.use` | 打开世界列表对话框，每页 8 个世界，点击传送 |
 | `/world list` | `ultiworlds.use` | 列出所有世界 |
 | `/world tp <世界>` | `ultiworlds.use` | 传送到指定世界 |
 | `/world info [世界]` | `ultiworlds.use` | 查看世界的全部设置（省略时为当前世界） |
@@ -121,7 +121,7 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 | `protectExplosion` | true/false | 禁止爆炸破坏 |
 | `displayname` | 文本 | 显示名称，可用 `&` 颜色代码 |
 | `description` | 文本 | 世界描述 |
-| `icon` | Material | GUI 图标 |
+| `icon` | Material | GUI 图标。部分立体物品在面板中会显示替代图标或留空，可改用平面物品（如 `EMERALD`）。 |
 
 #### PvP 设置怎么生效
 
@@ -318,7 +318,7 @@ saved for the main world's group may be replaced later. Worlds in the same group
 
 | Command | Permission | Description |
 |---------|------------|-------------|
-| `/world` | `ultiworlds.use` | Open world list GUI |
+| `/world` | `ultiworlds.use` | Open the world dialog (8 worlds per page). Select a world to teleport |
 | `/world list` | `ultiworlds.use` | List all worlds |
 | `/world tp <world>` | `ultiworlds.use` | Teleport to world |
 | `/world info [world]` | `ultiworlds.use` | View all of a world's settings (the current world when omitted) |
@@ -350,7 +350,7 @@ saved for the main world's group may be replaced later. Worlds in the same group
 
 ### 📦 Installation
 
-1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 or later (required)
+1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.15.0 or later (required)
 2. Download UltiWorlds module
 3. Place in `plugins/UltiTools/plugins/` directory
 4. Restart server
@@ -381,7 +381,7 @@ folder as a whole; do not merge it into the current one.
 
 - Old `lang/` overrides are not imported. Use the [migration table](docs/migration-6x-to-7x.md) to copy your overrides to
   `plugins/UltiTools/pluginConfig/UltiWorlds/messages/<locale>.yml` with MiniMessage tags and named arguments, then run `/ul reload UltiWorlds`.
-- **In 7.x, `/world delete` does not delete save files.** After the player clicks `OK` or the local console repeats the command within 30 seconds, Paper saves and unloads the world. UltiWorlds removes the startup entry and world settings but keeps the location record. The reply and server log give Paper's actual save path. Run `/world load <name>` in game to reopen the save with the same UUID and environment; this does not restore old settings or the startup entry. Paper has no API to delete a world, and recursive deletion cannot be undone. For permanent deletion, stop the server, take a [backup](#backup) and remove the reported directory manually.
+- **In 7.x, `/world delete` does not delete save files.** After the player clicks `Remove <world>` in the dialog within 30 seconds or the local console repeats the command within 30 seconds, Paper saves and unloads the world. UltiWorlds removes the startup entry and world settings but keeps the location record. The reply and server log give Paper's actual save path. Run `/world load <name>` in game to reopen the save with the same UUID and environment; this does not restore old settings or the startup entry. Paper has no API to delete a world, and recursive deletion cannot be undone. For permanent deletion, stop the server, take a [backup](#backup) and remove the reported directory manually.
 - Once UltiWorlds confirms the recorded directory is gone, `/world load <name>` points you to `/world create <name>`. Successful creation replaces the location record with the new UUID. A mismatched UUID or redirected path still prevents loading or creating under that name, even if the final directory under a redirected parent is missing. If `/world create` opens a verified existing save, it tells you that seed and world type options did not take effect.
 - `load_worlds_on_start` and `/world load <name>` can ask Paper 26.3 to import an unrecorded legacy sibling folder, but only with a valid `uid.dat`, a clear environment and no matching entry in `dimensions/`. Stop the server and take a [backup](#backup) first, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves).
 - **A migrated world without a location record cannot be retried automatically.** If the log reports neither a verified record nor a legacy sibling save, stop the server and keep both the current save and your pre-upgrade backup. Restore the complete pre-upgrade world container and corresponding module data into a separate test copy. Resolve the first failure there, then follow the [legacy world migration steps](docs/migration-6x-to-7x.md#legacy-world-saves) and verify the UUID and terrain. Do not mix an old sibling folder into the migrated container or use `/world create` or `/world delete` as a repair.
