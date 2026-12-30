@@ -10,6 +10,7 @@ import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.text.MessageAssertions;
 import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import org.junit.jupiter.api.AfterEach;
@@ -65,21 +66,23 @@ class WorldCommandValidationTest {
     }
 
     @Test
-    void deleteRejectsAnUnrecordedWorld() {
+    void deleteRejectsAnUnrecordedWorld(TestDialogs dialogs) {
         dispatch("delete ghost_world");
         assertReply("worlds.world.storage_unverified", Arg.string("world", "ghost_world"));
         assertThat(player.getOpenInventory().getTopInventory()).isNull();
+        assertThat(dialogs.current(player)).isEmpty();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"world/evil", "world\\evil", ".", "..", "", "   "})
-    void deleteRejectsAnUnsafeName(String name) {
+    void deleteRejectsAnUnsafeName(String name, TestDialogs dialogs) {
         var inventory = player.getOpenInventory().getTopInventory();
         command.deleteWorld(player, name);
         new TestTime(server).advanceTicks(1);
         assertReply(name.isBlank() && !name.isEmpty() ? "worlds.world.storage_unverified" : "worlds.world.not_found",
                 Arg.string("world", name));
         assertThat(player.getOpenInventory().getTopInventory()).isSameAs(inventory);
+        assertThat(dialogs.current(player)).isEmpty();
         assertThat(storage.path(WORLD).resolve("region/r.0.0.mca")).isRegularFile();
     }
 
