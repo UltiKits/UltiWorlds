@@ -2,6 +2,11 @@ package com.ultikits.plugins.worlds.gui;
 
 import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.ultitools.testkit.ui.TestLayout;
+import com.ultikits.ultitools.testkit.ui.TestDialogs;
+import com.ultikits.ultitools.testkit.time.TestTime;
+import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.ultitools.UltiTools;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -72,10 +77,73 @@ class WorldListPageTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"NORMAL,GRASS_BLOCK", "NETHER,NETHERRACK", "THE_END,END_STONE"})
+    @CsvSource({"NORMAL,OAK_SAPLING", "NETHER,NETHERRACK", "THE_END,END_STONE"})
     void usesEnvironmentIconForNewWorld(World.Environment environment, Material icon, ServerMock server) {
         WorldMock world = addWorld(server, environment);
         assertThat(display(render(), world).icon()).isEqualTo(icon);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"&fHub", "&e&oHub", "&a&nHub", "&f&mHu\nb"})
+    void panelUsesThemeInkAndKeepsFullHoverText(String name, ServerMock server, TestDialogs dialogs) {
+        World world = addWorld(server, World.Environment.NORMAL);
+        worlds.changeSettings(world.getName(), settings -> {
+            settings.setDisplayName(name);
+            settings.setDescription("&oFirst\n&nSecond\n&mThird");
+        });
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        var layout = page.layout(new WorldListPage.Page(1));
+        assertThat(layout.explicitTheme()).isEqualTo(Theme.DARK);
+        assertThat(layout.footer()).isNull();
+        assertThat(layout.fallback().explicitTheme()).isEqualTo(Theme.DARK);
+        var resolved = new java.util.ArrayList<Component>();
+        var scope = TestLayout.scope(layout, java.util.Locale.ENGLISH, text -> {
+            Component value = messages.render(text, player);
+            resolved.add(value);
+            return value;
+        });
+        var expected = name.contains("\n") ? "Hu b" : "Hub";
+        assertThat(TestLayout.record(layout, scope).lines()).contains(expected);
+        assertThat(resolved).contains(Component.text(expected));
+        var option = ((Choice<?>) layout.fallback()).options().getFirst();
+        var legacy = LegacyComponentSerializer.legacyAmpersand();
+        assertThat(legacy.serialize(messages.render(option.label(), player))).isEqualTo(name);
+        assertThat(legacy.serialize(messages.render(option.tooltip(), player))).contains(name, "&oFirst", "&nSecond", "&mThird");
+        page.open();
+        new TestTime(server).advanceTicks(2);
+        var packed = dialogs.layout(player).orElseThrow();
+        assertThat(packed.targets()).anyMatch(t -> ("world-" + world.getUID()).equals(t.key())
+                && t.hint().contains("First\nSecond\nThird"));
+    }
+
+    @Test
+    void emptyListShowsAnExplanation(ServerMock server, TestDialogs dialogs) {
+        new WorldListPage(player, worlds, ui, scheduler, messages).open();
+        new TestTime(server).advanceTicks(2);
+        assertThat(dialogs.layout(player).orElseThrow().lines()).contains("No visible worlds");
+    }
+
+    @Test
+    void plainFallbackPagesAndVisits(ServerMock server, TestDialogs dialogs) {
+        for (int i = 0; i < 9; i++) addWorld(server, World.Environment.NORMAL);
+        World target = worlds.getVisibleWorlds().get(8);
+        var page = org.mockito.Mockito.spy(new WorldListPage(player, worlds, ui, scheduler, messages));
+        // Force native fallback without depending on a particular unsupported character.
+        org.mockito.Mockito.doAnswer(call -> {
+            var layout = (com.ultikits.ultitools.ui.Layout<?>) call.callRealMethod();
+            return layout.toBuilder().root(Node.space(1, 200)).build();
+        }).when(page).layout(org.mockito.Mockito.any());
+        page.open();
+        var time = new TestTime(server);
+        time.advanceTicks(2);
+        assertThat(dialogs.layout(player)).isEmpty();
+        dialogs.click(player, new WorldListPage.Page(2));
+        time.advanceTicks(10);
+        assertThat(dialogs.current(player).orElseThrow().buttons()).anyMatch(b -> b.contains(target.getName()));
+        dialogs.click(player, new WorldListPage.Visit(target.getUID(), target.getName()));
+        time.advanceTicks(5);
+        assertThat(player.getWorld()).isSameAs(target);
+        assertThat(dialogs.current(player)).isEmpty();
     }
 
     @Test
@@ -86,7 +154,7 @@ class WorldListPageTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"NORMAL,GRASS_BLOCK,normal", "NETHER,NETHERRACK,nether", "THE_END,END_STONE,the_end"})
+    @CsvSource({"NORMAL,OAK_SAPLING,normal", "NETHER,NETHERRACK,nether", "THE_END,END_STONE,the_end"})
     void showsEnvironmentAndUsesTheDefaultIconForInvalidConfiguredMaterial(World.Environment environment,
                                                                            Material icon, String key, ServerMock server) {
         WorldMock world = addWorld(server, environment);
@@ -211,6 +279,11 @@ class WorldListPageTest {
         var page = new WorldListPage(player, worlds, ui, scheduler, messages);
         var layout = page.layout(new WorldListPage.Page(1));
         var locale = java.util.Locale.forLanguageTag(language);
+        for (Text label : List.of(layout.title(), Text.of(messages.key("worlds.gui.next")),
+                Text.of(messages.key("worlds.gui.previous")), ((Choice<?>) layout.fallback()).options().getFirst().detail())) {
+            assertThat(LegacyComponentSerializer.legacySection().serialize(messages.render(label, locale)))
+                    .doesNotContain("§", "item.minecraft.", "block.minecraft.");
+        }
         var scope = TestLayout.scope(layout, locale, t -> messages.render(t, locale));
         var packed = TestLayout.record(layout, scope);
         assertThat(packed.targets().stream().filter(t -> t.key() != null && t.key().startsWith("world-")))

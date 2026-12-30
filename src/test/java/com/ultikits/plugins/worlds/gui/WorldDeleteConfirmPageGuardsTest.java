@@ -1,5 +1,6 @@
 package com.ultikits.plugins.worlds.gui;
 
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.plugins.worlds.UltiWorlds;
 import com.ultikits.plugins.worlds.commands.WorldCommand;
 import com.ultikits.plugins.worlds.testsupport.DeleteDialogs;
@@ -241,7 +242,13 @@ class WorldDeleteConfirmPageGuardsTest {
         time.advanceTicks(1);
         Dialog window = dialogs.shownTo(player);
         assertThat(window.intent().yesTone()).isEqualTo(com.ultikits.ultitools.ui.Tone.DANGER);
-        assertThat(window.intent().icon()).isNotNull();
+        var prompt = window.intent();
+        assertThat(prompt.explicitTheme()).isEqualTo(Theme.DARK);
+        assertThat(prompt.icon()).isEqualTo(com.ultikits.ultitools.ui.UiIcon.item(org.bukkit.Material.BARRIER));
+        var serializer = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection();
+        for (var label : java.util.List.of(prompt.title(), prompt.yes(), prompt.no())) {
+            assertThat(serializer.serialize(messages.render(label, player))).doesNotContain("§");
+        }
         assertThat(window.intent().summary()).isNotNull();
         assertThat(window.options().timeout()).contains(java.time.Duration.ofSeconds(DeleteConfirmationWindow.WINDOW_SECONDS));
         assertThat(player.nextComponentMessage()).isNull();

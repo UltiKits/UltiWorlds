@@ -11,6 +11,7 @@ import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
 import org.bukkit.Material;
@@ -48,7 +49,7 @@ public final class WorldDeleteConfirmPage {
         var origin = player.getWorld();
         Arg world = Arg.string("world", worldName);
         Confirm prompt = Confirm.builder(Text.of(messages.key("worlds.gui.delete.title"), world))
-                .yesTone(Tone.DANGER).icon(UiIcon.item(Material.TNT))
+                .theme(Theme.DARK).yesTone(Tone.DANGER).icon(UiIcon.item(Material.BARRIER))
                 .summary(Text.of(messages.key("worlds.gui.delete.summary"), world))
                 .addBody(Text.of(messages.key("worlds.gui.delete.body"), world))
                 .yes(Text.of(messages.key("worlds.gui.delete.ok"), world))

@@ -83,7 +83,6 @@ requires a repeat from the local console.
 | `worlds.error.world_locked` | §c此世界已被锁定，无法进入！ | §cThis world is locked and cannot be entered! |
 | `worlds.error.world_not_found` | §c世界 %world% 不存在！ | §cWorld %world% does not exist! |
 | `worlds.gui.blocked` | 已禁止 | Blocked |
-| `worlds.gui.click_to_tp` | 点击传送到此世界 | Click to teleport to this world |
 | `worlds.gui.delete.title` | §c确认删除: %world% | §cConfirm Delete: %world% |
 | `worlds.gui.environment` | §7环境: | §7Environment: |
 | `worlds.gui.locked` | 已锁定 | Locked |

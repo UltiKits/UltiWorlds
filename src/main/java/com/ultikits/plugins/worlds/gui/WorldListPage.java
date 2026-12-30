@@ -23,8 +23,10 @@ import com.ultikits.ultitools.ui.layout.Controls;
 import com.ultikits.ultitools.ui.layout.EmptyState;
 import com.ultikits.ultitools.ui.layout.FontSize;
 import com.ultikits.ultitools.ui.layout.Node;
+import com.ultikits.ultitools.ui.layout.Theme;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -86,39 +88,50 @@ public final class WorldListPage {
         List<World> worlds = worldService.getVisibleWorlds();
         int total = Math.max(1, (worlds.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         int page = Math.min(state.number(), total);
-        var layout = Layout.<Action>builder(Text.of(messages.key("worlds.gui.title"))).appearance(Layout.Appearance.PANEL);
+        var layout = Layout.<Action>builder(Text.of(messages.key("worlds.gui.title"))).theme(Theme.DARK).appearance(Layout.Appearance.PANEL);
         if (worlds.isEmpty()) {
             return layout.root(EmptyState.<Action>builder(Text.of(messages.key("worlds.gui.empty"))).build()).build();
         }
         int start = (page - 1) * PAGE_SIZE;
         var count = Text.of(messages.key("worlds.gui.count"), Arg.number("count", worlds.size()));
         // Auto-conversion counts the heading as one of eight entries, splitting the last card off.
-        var plain = Choice.<Action>builder(Text.of(messages.key("worlds.gui.title"))).columns(2).addBody(count);
+        var plain = Choice.<Action>builder(Text.of(messages.key("worlds.gui.title"))).theme(Theme.DARK).columns(2).addBody(count);
         var cards = new ArrayList<Node<Action>>();
         for (World world : worlds.subList(start, Math.min(start + PAGE_SIZE, worlds.size()))) {
             cards.add(card(world, plain));
         }
         if (page > 1) plain.option(new Page(page - 1), Text.of(messages.key("worlds.gui.previous")));
         if (page < total) plain.option(new Page(page + 1), Text.of(messages.key("worlds.gui.next")));
+        if (total > 1) layout.footer(Controls.pages(page, total, Page::new));
         return layout.fallback(plain.build()).root(Node.column(2, Node.<Action>text(count).size(FontSize.SMALL), Node.grid(2, 2, cards)))
-                .footer(Controls.pages(page, total, Page::new)).build();
+                .build();
     }
 
     private Node<Action> card(World world, Choice.Builder<Action> plain) {
         Info info = info(world);
+        Component name = messages.render(info.name(), player);
+        Text panelName = Text.plain(LegacyConfigText.plain(name).replaceAll("\\R", " "));
         var content = Node.<Action>row(3, Node.icon(UiIcon.item(info.icon()), 16),
-                Node.flexible(Node.column(0, Node.<Action>text(info.name()).overflow(Node.Overflow.ELLIPSIS),
+                Node.flexible(Node.column(0, Node.<Action>text(panelName).overflow(Node.Overflow.ELLIPSIS),
                         Badge.<Action>of(info.detail()).style(BadgePart.BODY, (style, state) -> style.padding(1))
                                 .style(BadgePart.LABEL, (style, state) -> style.fontSize(FontSize.SMALL)))));
         var card = Card.<Action>builder().content(content).build().style(CardPart.BODY, (style, state) -> style.padding(2));
-        Component hint = messages.render(info.name(), player).appendNewline().append(Component.text(world.getName()));
+        Component hint = Component.empty().append(name).appendNewline().append(Component.text(world.getName()));
         for (Text line : info.lines()) {
             hint = hint.appendNewline().append(messages.render(line, player));
         }
         var visit = new Visit(world.getUID(), world.getName());
         Text tooltip = Text.literal(hint);
         plain.option(ChoiceOption.<Action>builder(visit, info.name()).detail(info.detail()).tooltip(tooltip).build());
-        return Node.target(info.name(), visit, card).key("world-" + world.getUID()).hint(tooltip);
+        return Node.target(panelName, visit, card).key("world-" + world.getUID()).hint(Text.literal(panelHint(hint)));
+    }
+
+    // The panel renderer checks even hover-only text for unsupported decorations.
+    private static Component panelHint(Component text) {
+        return text.decoration(TextDecoration.ITALIC, TextDecoration.State.NOT_SET)
+                .decoration(TextDecoration.UNDERLINED, TextDecoration.State.NOT_SET)
+                .decoration(TextDecoration.STRIKETHROUGH, TextDecoration.State.NOT_SET)
+                .children(text.children().stream().map(WorldListPage::panelHint).toList());
     }
 
     Info info(World world) {
@@ -128,7 +141,7 @@ public final class WorldListPage {
             icon = switch (world.getEnvironment()) {
                 case NETHER -> Material.NETHERRACK;
                 case THE_END -> Material.END_STONE;
-                default -> Material.GRASS_BLOCK;
+                default -> Material.OAK_SAPLING;
             };
         }
         String displayName = settings.getDisplayName() == null ? world.getName() : settings.getDisplayName();
