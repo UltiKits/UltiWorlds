@@ -1,26 +1,21 @@
 package com.ultikits.plugins.worlds.gui;
 
 import com.ultikits.plugins.worlds.UltiWorlds;
+import com.ultikits.ultitools.testkit.ui.TestLayout;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.ultitools.UltiTools;
-import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
-import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
-import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
 import com.ultikits.ultitools.annotations.Autowired;
-import com.ultikits.ultitools.item.ItemRenderer;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.UiService;
-import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,25 +27,21 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import org.mockbukkit.mockbukkit.world.WorldMock;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
-import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @UltiToolsTest(UltiWorlds.class)
 class WorldListPageTest {
     private static final AtomicInteger WORLD_IDS = new AtomicInteger();
-    private static final int CONTENT_SLOTS = 45;
+    private static final int CONTENT_SLOTS = 8;
 
     @Autowired
     private WorldService worlds;
     @Autowired
     private Messages messages;
-    @Autowired
-    private ItemRenderer items;
     @Autowired
     private UiService ui;
     @Autowired
@@ -76,22 +67,22 @@ class WorldListPageTest {
         WorldMock hidden = addWorld(server, World.Environment.NORMAL);
         worlds.changeSettings(hidden.getName(), settings -> settings.setHidden(true));
         var inventory = render();
-        assertThat(IntStream.range(0, CONTENT_SLOTS).mapToObj(inventory::get).filter(Objects::nonNull)
-                .map(item -> plain(item.getData(DataComponentTypes.ITEM_NAME))).toList()).containsExactlyInAnyOrderElementsOf(visible);
+        assertThat(inventory.stream()
+                .map(item -> plain(messages.render(item.name(), player))).toList()).containsExactlyInAnyOrderElementsOf(visible);
     }
 
     @ParameterizedTest
     @CsvSource({"NORMAL,GRASS_BLOCK", "NETHER,NETHERRACK", "THE_END,END_STONE"})
     void usesEnvironmentIconForNewWorld(World.Environment environment, Material icon, ServerMock server) {
         WorldMock world = addWorld(server, environment);
-        assertThat(display(render(), world).getType()).isEqualTo(icon);
+        assertThat(display(render(), world).icon()).isEqualTo(icon);
     }
 
     @Test
     void honorsStoredGrassBlock(ServerMock server) {
         WorldMock world = addWorld(server, World.Environment.NETHER);
         worlds.changeSettings(world.getName(), settings -> settings.setIcon("GRASS_BLOCK"));
-        assertThat(display(render(), world).getType()).isEqualTo(Material.GRASS_BLOCK);
+        assertThat(display(render(), world).icon()).isEqualTo(Material.GRASS_BLOCK);
     }
 
     @ParameterizedTest
@@ -100,8 +91,8 @@ class WorldListPageTest {
                                                                            Material icon, String key, ServerMock server) {
         WorldMock world = addWorld(server, environment);
         worlds.changeSettings(world.getName(), settings -> settings.setIcon("INVALID_MATERIAL"));
-        ItemStack item = display(render(), world);
-        assertThat(item.getType()).isEqualTo(icon);
+        WorldListPage.Info item = display(render(), world);
+        assertThat(item.icon()).isEqualTo(icon);
         assertThat(lore(item)).contains(label("environment", "environment." + key));
     }
 
@@ -142,7 +133,7 @@ class WorldListPageTest {
     void usesTheWorldNameWhenTheDisplayNameIsNull(ServerMock server) {
         WorldMock world = addWorld(server, World.Environment.NORMAL);
         worlds.changeSettings(world.getName(), settings -> settings.setDisplayName(null));
-        assertThat(plain(display(render(), world).getData(DataComponentTypes.ITEM_NAME))).isEqualTo(world.getName());
+        assertThat(plain(messages.render(display(render(), world).name(), player))).isEqualTo(world.getName());
     }
 
     @Test
@@ -190,26 +181,47 @@ class WorldListPageTest {
         return world;
     }
 
-    private Map<Integer, ItemStack> render() {
-        WorldListPage page = new WorldListPage(player, worlds, ui, scheduler, messages);
-        assertThat(page.viewer()).isSameAs(player);
-        var layout = (Container) page.build(BuildContext.root(player, "worlds-list", 1));
-        return layout.getChildren().stream().map(ItemDisplay.class::cast)
-                .collect(Collectors.toMap(ItemDisplay::getSlot, entry -> items.render(entry.getIcon(), player)));
+    private List<WorldListPage.Info> render() {
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        return worlds.getVisibleWorlds().stream().map(page::info).toList();
     }
 
-    private ItemStack display(Map<Integer, ItemStack> inventory, World world) {
+    private WorldListPage.Info display(List<WorldListPage.Info> inventory, World world) {
         int slot = worlds.getVisibleWorlds().indexOf(world);
         assertThat(slot).isBetween(0, CONTENT_SLOTS - 1);
         return Objects.requireNonNull(inventory.get(slot));
     }
 
-    private static List<String> lore(ItemStack item) {
+    private List<String> lore(WorldListPage.Info item) {
         return lines(item).stream().map(WorldListPageTest::plain).toList();
     }
 
-    private static List<Component> lines(ItemStack item) {
-        return Objects.requireNonNull(item.getData(DataComponentTypes.LORE)).lines();
+    private List<Component> lines(WorldListPage.Info item) {
+        return item.lines().stream().map(line -> messages.render(line, player)).toList();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void fullPageFitsAndPreservesLongNames(String language, ServerMock server) {
+        UltiTools.getInstance().getConfig().set("language", language);
+        for (int i = 0; i < 9; i++) {
+            World world = addWorld(server, World.Environment.NORMAL);
+            worlds.changeSettings(world.getName(), settings -> settings.setDisplayName("W世界".repeat(25) + world.getName()));
+        }
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        var layout = page.layout(new WorldListPage.Page(1));
+        var locale = java.util.Locale.forLanguageTag(language);
+        var scope = TestLayout.scope(layout, locale, t -> messages.render(t, locale));
+        var packed = TestLayout.record(layout, scope);
+        assertThat(packed.targets().stream().filter(t -> t.key() != null && t.key().startsWith("world-")))
+                .hasSize(8).allMatch(t -> t.hint().contains("W世界".repeat(25)));
+        var plain = (com.ultikits.ultitools.ui.Choice<?>) TestLayout.plainPages(layout, scope).getFirst();
+        assertThat(plain.options().stream().filter(option -> scope.plain(option.label()).contains("W世界"))
+                .map(option -> scope.plain(option.detail()))).hasSize(8)
+                .allMatch(label -> label.contains(language.equals("en") ? "Overworld" : "主世界"));
+        var first = worlds.getVisibleWorlds().getFirst();
+        assertThat(packed.clickKey("world-" + first.getUID()))
+                .isEqualTo(new WorldListPage.Visit(first.getUID(), first.getName()));
     }
 
     private String label(String label, String value) {

@@ -11,6 +11,9 @@ import com.ultikits.ultitools.ui.Confirm;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.Tone;
+import com.ultikits.ultitools.ui.UiIcon;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.time.Duration;
@@ -42,8 +45,11 @@ public final class WorldDeleteConfirmPage {
     }
 
     public void open() {
+        var origin = player.getWorld();
         Arg world = Arg.string("world", worldName);
         Confirm prompt = Confirm.builder(Text.of(messages.key("worlds.gui.delete.title"), world))
+                .yesTone(Tone.DANGER).icon(UiIcon.item(Material.TNT))
+                .summary(Text.of(messages.key("worlds.gui.delete.summary"), world))
                 .addBody(Text.of(messages.key("worlds.gui.delete.body"), world))
                 .yes(Text.of(messages.key("worlds.gui.delete.ok"), world))
                 .no(Text.of(messages.key("worlds.gui.delete.cancel")))
@@ -52,7 +58,7 @@ public final class WorldDeleteConfirmPage {
                 .timeout(Duration.ofSeconds(DeleteConfirmationWindow.WINDOW_SECONDS)).build();
         var session = ui.show(player, prompt, options);
         session.result().thenAcceptAsync(result -> {
-            if (session.viewer() != player || !player.isOnline()) {
+            if (session.viewer() != player || !player.isOnline() || player.isDead() || player.getWorld() != origin) {
                 return;
             }
             if (result instanceof UiResult.Completed<Boolean> answer) {

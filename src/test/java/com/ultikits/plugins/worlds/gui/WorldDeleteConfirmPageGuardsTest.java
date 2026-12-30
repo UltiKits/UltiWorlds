@@ -75,6 +75,38 @@ class WorldDeleteConfirmPageGuardsTest {
         dialogs = new DeleteDialogs(command);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void actualDialogOnlyAcceptsYes(boolean yes, ServerMock server,
+                                    com.ultikits.ultitools.testkit.ui.TestDialogs live) throws Exception {
+        dialogs.close();
+        dialogs = null;
+        assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
+        time.advanceTicks(2);
+        var shown = live.current(player).orElseThrow();
+        assertThat(shown.title()).contains(WORLD);
+        assertThat(shown.buttons()).contains("Remove " + WORLD, "Cancel");
+        live.click(player, yes);
+        time.advanceTicks(4);
+        assertThat(calls.deletions).hasSize(yes ? 1 : 0);
+        assertThat(live.current(player)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void deadOrMovedViewerCannotDelete(boolean dead, ServerMock server) {
+        Dialog window = open(server);
+        if (dead) {
+            player.setHealth(0);
+            assertThat(player.isDead()).isTrue();
+        } else {
+            player.setLocation(server.addSimpleWorld("moved").getSpawnLocation());
+            assertThat(player.getWorld().getName()).isEqualTo("moved");
+        }
+        click(window, true);
+        assertThat(calls.deletions).isEmpty();
+    }
+
     @Test
     void deletesAtMostOnce(ServerMock server) {
         Dialog window = open(server);
@@ -208,6 +240,9 @@ class WorldDeleteConfirmPageGuardsTest {
         assertThat(calls.deletions).isEmpty();
         time.advanceTicks(1);
         Dialog window = dialogs.shownTo(player);
+        assertThat(window.intent().yesTone()).isEqualTo(com.ultikits.ultitools.ui.Tone.DANGER);
+        assertThat(window.intent().icon()).isNotNull();
+        assertThat(window.intent().summary()).isNotNull();
         assertThat(window.options().timeout()).contains(java.time.Duration.ofSeconds(DeleteConfirmationWindow.WINDOW_SECONDS));
         assertThat(player.nextComponentMessage()).isNull();
         return window;

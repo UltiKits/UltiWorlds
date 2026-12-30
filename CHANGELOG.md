@@ -9,6 +9,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Requires UltiTools-API 7.15.0 or later. The new `/world` dialog shows eight worlds per page with environment and player counts. Hover for details or select a world to teleport. Players without the panel pack get a plain dialog.
+- 最低要求为 UltiTools-API 7.15.0。`/world` 对话框每页列出 8 个世界，显示环境和人数。悬停查看详情，点击传送。未安装材质包时使用普通对话框。
+
 - Players now confirm `/world delete` in a dialog that names the world and explains that the save stays on disk. The dialog reports expiry after 30 seconds. Console confirmation is unchanged.
 - 玩家执行 `/world delete` 时，对话框会显示世界名并说明存档会保留。30 秒超时后会提示确认已过期。控制台确认方式不变。
 

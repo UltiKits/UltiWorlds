@@ -4,95 +4,127 @@ import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.PvpRule;
 import com.ultikits.plugins.worlds.service.WorldService;
 import com.ultikits.plugins.worlds.util.LegacyConfigText;
-import com.ultikits.ultitools.abstracts.gui.declarative.core.BuildContext;
-import com.ultikits.ultitools.abstracts.gui.declarative.core.Widget;
-import com.ultikits.ultitools.abstracts.gui.declarative.engine.DeclarativeGui;
-import com.ultikits.ultitools.abstracts.gui.declarative.widgets.Container;
-import com.ultikits.ultitools.abstracts.gui.declarative.widgets.ItemDisplay;
-import com.ultikits.ultitools.item.ItemSpec;
 import com.ultikits.ultitools.scheduling.Scheduler;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
-import com.ultikits.ultitools.ui.GridSession;
+import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.ChoiceOption;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.UiIcon;
+import com.ultikits.ultitools.ui.UiPage;
+import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
+import com.ultikits.ultitools.ui.layout.Badge;
+import com.ultikits.ultitools.ui.layout.BadgePart;
+import com.ultikits.ultitools.ui.layout.Card;
+import com.ultikits.ultitools.ui.layout.CardPart;
+import com.ultikits.ultitools.ui.layout.Controls;
+import com.ultikits.ultitools.ui.layout.EmptyState;
+import com.ultikits.ultitools.ui.layout.FontSize;
+import com.ultikits.ultitools.ui.layout.Node;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
-public final class WorldListPage extends DeclarativeGui {
-    private static final int PAGE_SIZE = 45;
-    private static final int PREVIOUS_SLOT = 48;
-    private static final int NEXT_SLOT = 50;
+public final class WorldListPage {
+    private static final int PAGE_SIZE = 8;
+    record Page(int number) implements Action {}
+    sealed interface Action permits Page, Visit {}
+    record Visit(UUID id, String name) implements Action {}
+    record Info(Material icon, Text name, Text detail, List<Text> lines) {}
 
+    private final Player player;
     private final WorldService worldService;
     private final Messages messages;
-    private int page;
-    private boolean leaving;
+    private final UiService ui;
+    private final Scheduler scheduler;
+    private Visit selected;
 
     public WorldListPage(Player player, WorldService worldService, UiService ui, Scheduler scheduler, Messages messages) {
-        super(ui, scheduler, player, "world-list", Text.of(messages.key("worlds.gui.title")), 6);
+        this.player = player;
         this.worldService = worldService;
         this.messages = messages;
+        this.ui = ui;
+        this.scheduler = scheduler;
     }
 
-    @Override
-    public Widget build(BuildContext context) {
-        var root = Container.builder();
+    public void open() {
+        World origin = player.getWorld();
+        var session = UiPage.of(new Page(1)).<Action>view(this::layout).on((state, action) -> {
+            if (action instanceof Page page) return UiPage.next(page);
+            selected = (Visit) action;
+            return UiPage.end();
+        }).show(ui, player);
+        // Wait for dismissal so a post-teleport command can open another screen.
+        session.result().thenAcceptAsync(result -> {
+            if (result instanceof UiResult.Completed<?> && selected != null && session.viewer() == player
+                    && player.isOnline() && !player.isDead() && player.getWorld() == origin) {
+                visit(selected);
+            }
+        }, scheduler.entity(player));
+    }
+
+    private void visit(Visit target) {
+        if (!player.hasPermission("ultiworlds.use")) {
+            messages.send(player, messages.key("worlds.error.no_command_permission"), Arg.string("permission", "ultiworlds.use"));
+        } else if (worldService.getVisibleWorlds().stream().noneMatch(world ->
+                world.getUID().equals(target.id()) && world.getName().equals(target.name()))) {
+            messages.send(player, messages.key("worlds.error.world_not_found"), Arg.string("world", target.name()));
+        } else {
+            worldService.teleportToWorld(player, target.name());
+        }
+    }
+
+    Layout<Action> layout(Page state) {
         List<World> worlds = worldService.getVisibleWorlds();
-        int lastPage = Math.max(0, (worlds.size() - 1) / PAGE_SIZE);
-        page = Math.min(page, lastPage);
-        int first = page * PAGE_SIZE;
-        for (int index = first; index < Math.min(first + PAGE_SIZE, worlds.size()); index++) {
-            World world = worlds.get(index);
-            root.child(ItemDisplay.builder(worldIcon(world)).slot(index - first)
-                    .onClick(click -> teleportAfterClose(click.session(), world.getName())).build());
+        int total = Math.max(1, (worlds.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int page = Math.min(state.number(), total);
+        var layout = Layout.<Action>builder(Text.of(messages.key("worlds.gui.title"))).appearance(Layout.Appearance.PANEL);
+        if (worlds.isEmpty()) {
+            return layout.root(EmptyState.<Action>builder(Text.of(messages.key("worlds.gui.empty"))).build()).build();
         }
-        for (int slot = PAGE_SIZE; slot < 54; slot++) {
-            if (slot != PREVIOUS_SLOT && slot != NEXT_SLOT) {
-                root.child(ItemDisplay.builder(ItemSpec.builder(Material.GRAY_STAINED_GLASS_PANE)
-                        .name(Text.plain(" ")).build()).slot(slot).build());
-            }
+        int start = (page - 1) * PAGE_SIZE;
+        var count = Text.of(messages.key("worlds.gui.count"), Arg.number("count", worlds.size()));
+        // Auto-conversion counts the heading as one of eight entries, splitting the last card off.
+        var plain = Choice.<Action>builder(Text.of(messages.key("worlds.gui.title"))).columns(2).addBody(count);
+        var cards = new ArrayList<Node<Action>>();
+        for (World world : worlds.subList(start, Math.min(start + PAGE_SIZE, worlds.size()))) {
+            cards.add(card(world, plain));
         }
-        root.child(navigation(PREVIOUS_SLOT, page > 0, -1, "previous", "first"));
-        root.child(navigation(NEXT_SLOT, page < lastPage, 1, "next", "last"));
-        return root.build();
+        if (page > 1) plain.option(new Page(page - 1), Text.of(messages.key("worlds.gui.previous")));
+        if (page < total) plain.option(new Page(page + 1), Text.of(messages.key("worlds.gui.next")));
+        return layout.fallback(plain.build()).root(Node.column(2, Node.<Action>text(count).size(FontSize.SMALL), Node.grid(2, 2, cards)))
+                .footer(Controls.pages(page, total, Page::new)).build();
     }
 
-    private Widget navigation(int slot, boolean enabled, int offset, String label, String limit) {
-        var item = ItemSpec.builder(Material.GREEN_STAINED_GLASS_PANE).name(messages.key("worlds.gui." + label));
-        if (!enabled) {
-            item.addLore(messages.key("worlds.gui." + limit));
+    private Node<Action> card(World world, Choice.Builder<Action> plain) {
+        Info info = info(world);
+        var content = Node.<Action>row(3, Node.icon(UiIcon.item(info.icon()), 16),
+                Node.flexible(Node.column(0, Node.<Action>text(info.name()).overflow(Node.Overflow.ELLIPSIS),
+                        Badge.<Action>of(info.detail()).style(BadgePart.BODY, (style, state) -> style.padding(1))
+                                .style(BadgePart.LABEL, (style, state) -> style.fontSize(FontSize.SMALL)))));
+        var card = Card.<Action>builder().content(content).build().style(CardPart.BODY, (style, state) -> style.padding(2));
+        Component hint = messages.render(info.name(), player).appendNewline().append(Component.text(world.getName()));
+        for (Text line : info.lines()) {
+            hint = hint.appendNewline().append(messages.render(line, player));
         }
-        var display = ItemDisplay.builder(item.build()).slot(slot);
-        if (enabled) {
-            display.onClick(click -> setState(() -> page += offset));
-        }
-        return display.build();
+        var visit = new Visit(world.getUID(), world.getName());
+        Text tooltip = Text.literal(hint);
+        plain.option(ChoiceOption.<Action>builder(visit, info.name()).detail(info.detail()).tooltip(tooltip).build());
+        return Node.target(info.name(), visit, card).key("world-" + world.getUID()).hint(tooltip);
     }
 
-    private void teleportAfterClose(GridSession session, String name) {
-        if (leaving || !session.isOpen()) {
-            return;
-        }
-        leaving = true;
-        session.close();
-        session.result().thenRun(() -> {
-            Player player = viewer();
-            if (player.isOnline()) {
-                worldService.teleportToWorld(player, name);
-            }
-        });
-    }
-
-    private ItemSpec worldIcon(World world) {
+    Info info(World world) {
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
         Material icon = settings.getIcon() == null ? null : Material.getMaterial(settings.getIcon());
-        if (icon == null) {
+        if (icon == null || !icon.isItem() || icon.isAir()) {
             icon = switch (world.getEnvironment()) {
                 case NETHER -> Material.NETHERRACK;
                 case THE_END -> Material.END_STONE;
@@ -100,13 +132,14 @@ public final class WorldListPage extends DeclarativeGui {
             };
         }
         String displayName = settings.getDisplayName() == null ? world.getName() : settings.getDisplayName();
-        var item = ItemSpec.builder(icon).name(Text.literal(LegacyConfigText.itemText(displayName).colorIfAbsent(NamedTextColor.GREEN)));
+        var name = Text.literal(LegacyConfigText.itemText(displayName));
+        var lines = new ArrayList<Text>();
         List<String> description = WorldSettings.descriptionLines(settings.getDescription());
         for (String line : description) {
-            item.addLore(Text.literal(LegacyConfigText.itemText(line).colorIfAbsent(NamedTextColor.GRAY)));
+            lines.add(Text.literal(LegacyConfigText.itemText(line).colorIfAbsent(NamedTextColor.GRAY)));
         }
         if (!description.isEmpty()) {
-            item.addLore(Text.plain(""));
+            lines.add(Text.plain(""));
         }
         World.Environment environment = world.getEnvironment();
         Text environmentName = switch (environment) {
@@ -118,28 +151,33 @@ public final class WorldListPage extends DeclarativeGui {
         long time = world.getTime();
         String timeOfDay = time < 6000 ? "morning" : time < 12000 ? "noon" : time < 18000 ? "evening" : "night";
         String weather = world.isThundering() ? "thunder" : world.hasStorm() ? "rain" : "clear";
-        item.addLore(messages.key("worlds.gui.environment"), Arg.text("value", environmentName));
-        item.addLore(messages.key("worlds.gui.players"), Arg.number("value", world.getPlayers().size()));
-        item.addLore(messages.key("worlds.gui.time"), Arg.text("value", text("time." + timeOfDay)));
-        item.addLore(messages.key("worlds.gui.weather"), Arg.text("value", text("weather." + weather)));
-        item.addLore(Text.plain(""));
-        item.addLore(messages.key("worlds.gui.pvp"), Arg.text("value", enabled(PvpRule.allows(world, settings))));
-        item.addLore(messages.key("worlds.gui.monsters"), Arg.text("value", enabled(settings.isMonstersEnabled())));
+        lines.add(Text.of(messages.key("worlds.gui.environment"), Arg.text("value", environmentName)));
+        lines.add(Text.of(messages.key("worlds.gui.players"), Arg.number("value", world.getPlayers().size())));
+        lines.add(Text.of(messages.key("worlds.gui.time"), Arg.text("value", text("time." + timeOfDay))));
+        lines.add(Text.of(messages.key("worlds.gui.weather"), Arg.text("value", text("weather." + weather))));
+        lines.add(Text.plain(""));
+        lines.add(Text.of(messages.key("worlds.gui.pvp"), Arg.text("value", enabled(PvpRule.allows(world, settings)))));
+        lines.add(Text.of(messages.key("worlds.gui.monsters"), Arg.text("value", enabled(settings.isMonstersEnabled()))));
         if (settings.hasProtection()) {
-            item.addLore(Text.plain("")).addLore(text("gui.protected"));
+            lines.add(Text.plain(""));
+            lines.add(text("gui.protected"));
         }
         if (settings.isLocked()) {
-            item.addLore(Text.plain("")).addLore(text("gui.locked"));
+            lines.add(Text.plain(""));
+            lines.add(text("gui.locked"));
         }
         if (settings.isBlocked()) {
-            item.addLore(Text.plain("")).addLore(text("gui.blocked"));
+            lines.add(Text.plain(""));
+            lines.add(text("gui.blocked"));
         }
-        return item.addLore(Text.plain("")).addLore(text("gui.click_to_tp")).build();
+        Text detail = Text.of(messages.key("worlds.gui.detail"), Arg.text("type", environmentName),
+                Arg.number("count", world.getPlayers().size()));
+        return new Info(icon, name, detail, List.copyOf(lines));
     }
 
     private Text enabled(boolean enabled) {
         return Text.literal(Component.empty().color(enabled ? NamedTextColor.GREEN : NamedTextColor.RED)
-                .append(messages.render(text(enabled ? "common.enabled" : "common.disabled"), viewer())));
+                .append(messages.render(text(enabled ? "common.enabled" : "common.disabled"), player)));
     }
 
     private Text text(String key) {

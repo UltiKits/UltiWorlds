@@ -2,13 +2,13 @@
 
 <div align="center">
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.15.0%2B-blue)](https://github.com/UltiKits/UltiTools-Reborn)
 [![License](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
 **UltiWorlds** 是 UltiTools-API 框架下的多世界管理模块，提供完整的世界创建、传送、保护和背包隔离功能。
 
-Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this module. /
-需要 UltiTools-API 7.8.0 或更高版本；更早的框架会拒绝加载本模块。
+Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this module. /
+需要 UltiTools-API 7.15.0 或更高版本；更早的框架会拒绝加载本模块。
 
 [English](#english) | [简体中文](#简体中文)
 
@@ -85,7 +85,7 @@ Requires UltiTools-API 7.8.0 or later; an older framework refuses to load this m
 
 | 命令 | 权限 | 描述 |
 |------|------|------|
-| `/world` | `ultiworlds.use` | 打开世界列表 GUI |
+| `/world` | `ultiworlds.use` | 打开世界列表对话框，每页 8 个世界，点击传送 |
 | `/world list` | `ultiworlds.use` | 列出所有世界 |
 | `/world tp <世界>` | `ultiworlds.use` | 传送到指定世界 |
 | `/world info [世界]` | `ultiworlds.use` | 查看世界的全部设置（省略时为当前世界） |
@@ -318,7 +318,7 @@ saved for the main world's group may be replaced later. Worlds in the same group
 
 | Command | Permission | Description |
 |---------|------------|-------------|
-| `/world` | `ultiworlds.use` | Open world list GUI |
+| `/world` | `ultiworlds.use` | Open the world dialog (8 worlds per page). Select a world to teleport |
 | `/world list` | `ultiworlds.use` | List all worlds |
 | `/world tp <world>` | `ultiworlds.use` | Teleport to world |
 | `/world info [world]` | `ultiworlds.use` | View all of a world's settings (the current world when omitted) |
@@ -350,7 +350,7 @@ saved for the main world's group may be replaced later. Worlds in the same group
 
 ### 📦 Installation
 
-1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 or later (required)
+1. Install [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.15.0 or later (required)
 2. Download UltiWorlds module
 3. Place in `plugins/UltiTools/plugins/` directory
 4. Restart server
