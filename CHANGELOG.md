@@ -9,6 +9,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The world picker now uses dimension colors and marks locked destinations. The removal screen shows the 30-second limit and puts Cancel first.
+- 世界列表按维度配色并标出已锁定的世界。移出页显示 30 秒时限，取消按钮排在首位。
+
 - Requires UltiTools-API 7.15.0 or later. The new `/world` dialog shows eight worlds per page with environment and player counts. Hover for details or select a world to teleport. Players without the panel pack get a plain dialog.
 - 最低要求为 UltiTools-API 7.15.0。`/world` 对话框每页列出 8 个世界，显示环境和人数。悬停查看详情，点击传送。未安装材质包时使用普通对话框。
 

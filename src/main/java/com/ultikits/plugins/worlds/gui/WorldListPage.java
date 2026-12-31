@@ -15,13 +15,9 @@ import com.ultikits.ultitools.ui.UiIcon;
 import com.ultikits.ultitools.ui.UiPage;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
-import com.ultikits.ultitools.ui.layout.Badge;
-import com.ultikits.ultitools.ui.layout.BadgePart;
-import com.ultikits.ultitools.ui.layout.Card;
-import com.ultikits.ultitools.ui.layout.CardPart;
-import com.ultikits.ultitools.ui.layout.Controls;
-import com.ultikits.ultitools.ui.layout.EmptyState;
-import com.ultikits.ultitools.ui.layout.FontSize;
+import static com.ultikits.plugins.worlds.gui.WorldPanel.*;
+import static com.ultikits.ultitools.ui.layout.FontSize.*;
+import com.ultikits.ultitools.ui.layout.UiComponent;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import net.kyori.adventure.text.Component;
@@ -40,7 +36,7 @@ public final class WorldListPage {
     record Page(int number) implements Action {}
     sealed interface Action permits Page, Visit {}
     record Visit(UUID id, String name) implements Action {}
-    record Info(Material icon, Text name, Text detail, List<Text> lines) {}
+    record Info(Material icon, Text name, Text detail, List<Text> lines, Text type, boolean locked, int players) {}
 
     private final Player player;
     private final WorldService worldService;
@@ -88,34 +84,59 @@ public final class WorldListPage {
         List<World> worlds = worldService.getVisibleWorlds();
         int total = Math.max(1, (worlds.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         int page = Math.min(state.number(), total);
-        var layout = Layout.<Action>builder(Text.of(messages.key("worlds.gui.title"))).theme(Theme.DARK).appearance(Layout.Appearance.PANEL);
+        var title = text("panel.title");
+        var heading = Text.of(messages.key("worlds.panel.count"), Arg.number("count", worlds.size()));
         if (worlds.isEmpty()) {
-            return layout.root(EmptyState.<Action>builder(Text.of(messages.key("worlds.gui.empty"))).build()).build();
+            var empty = text("gui.empty");
+            return WorldPanel.page(text("gui.title"), null, new UiComponent<Action>() {
+                @Override
+                public Node<Action> build(com.ultikits.ultitools.ui.layout.BuildScope scope) {
+                    var panel = new WorldPanel<Action>(scope, 288, 90);
+                    panel.header(title, heading);
+                    panel.canvas.at(136, 37, Node.icon(UiIcon.item(Material.MAP), 16));
+                    panel.label((288 - scope.width(empty, BODY, false)) / 2, 63, empty, BODY, MUTED, false);
+                    return panel.canvas.build();
+                }
+
+                @Override
+                public Node<Action> buildPlain(com.ultikits.ultitools.ui.layout.BuildScope scope) {
+                    return com.ultikits.ultitools.ui.layout.EmptyState.<Action>builder(empty).build();
+                }
+            });
         }
         int start = (page - 1) * PAGE_SIZE;
         var count = Text.of(messages.key("worlds.gui.count"), Arg.number("count", worlds.size()));
         // Auto-conversion counts the heading as one of eight entries, splitting the last card off.
         var plain = Choice.<Action>builder(Text.of(messages.key("worlds.gui.title"))).theme(Theme.DARK).columns(2).addBody(count);
-        var cards = new ArrayList<Node<Action>>();
+        var cards = new ArrayList<UiComponent<Action>>();
         for (World world : worlds.subList(start, Math.min(start + PAGE_SIZE, worlds.size()))) {
-            cards.add(card(world, plain));
+            cards.add(card(world, plain, Math.min(PAGE_SIZE, worlds.size() - start) == 1 ? 288 : 142));
         }
         if (page > 1) plain.option(new Page(page - 1), Text.of(messages.key("worlds.gui.previous")));
         if (page < total) plain.option(new Page(page + 1), Text.of(messages.key("worlds.gui.next")));
-        if (total > 1) layout.footer(Controls.pages(page, total, Page::new));
-        return layout.fallback(plain.build()).root(Node.column(2, Node.<Action>text(count).size(FontSize.SMALL), Node.grid(2, 2, cards)))
-                .build();
+        return WorldPanel.page(text("gui.title"), plain.build(), scope -> {
+            var panel = new WorldPanel<Action>(scope, 288, 162);
+            panel.header(title, heading);
+            for (int i = 0; i < cards.size(); i++) {
+                panel.canvas.at(i % 2 * 146, 32 + i / 2 * 27, cards.get(i).build(scope));
+            }
+            panel.label(3, 144, text("panel.travel"), BODY, MUTED, false);
+            if (total > 1) {
+                panel.pageKey(false, text("gui.previous"), page > 1 ? new Page(page - 1) : null);
+                panel.pageKey(true, text("gui.next"), page < total ? new Page(page + 1) : null);
+                Text number = Text.plain(page + " / " + total);
+                panel.label(235 - scope.width(number, BODY, false) / 2, 144, number, BODY, WHITE, false);
+            }
+            return panel.canvas.build();
+        });
     }
 
-    private Node<Action> card(World world, Choice.Builder<Action> plain) {
+    private UiComponent<Action> card(World world, Choice.Builder<Action> plain, int width) {
         Info info = info(world);
         Component name = messages.render(info.name(), player);
         Text panelName = Text.plain(LegacyConfigText.plain(name).replaceAll("\\R", " "));
-        var content = Node.<Action>row(3, Node.icon(UiIcon.item(panelIcon(info.icon())), 16),
-                Node.flexible(Node.column(0, Node.<Action>text(panelName).overflow(Node.Overflow.ELLIPSIS),
-                        Badge.<Action>of(info.detail()).style(BadgePart.BODY, (style, state) -> style.padding(1))
-                                .style(BadgePart.LABEL, (style, state) -> style.fontSize(FontSize.SMALL)))));
-        var card = Card.<Action>builder().content(content).build().style(CardPart.BODY, (style, state) -> style.padding(2));
+        var icon = Node.<Action>icon(UiIcon.item(panelIcon(info.icon())), 16);
+        var environment = world.getEnvironment();
         Component hint = Component.empty().append(name).appendNewline().append(Component.text(world.getName()));
         for (Text line : info.lines()) {
             hint = hint.appendNewline().append(messages.render(line, player));
@@ -123,7 +144,30 @@ public final class WorldListPage {
         var visit = new Visit(world.getUID(), world.getName());
         Text tooltip = Text.literal(hint);
         plain.option(ChoiceOption.<Action>builder(visit, info.name()).detail(info.detail()).tooltip(tooltip).build());
-        return Node.target(panelName, visit, card).key("world-" + world.getUID()).hint(Text.literal(panelHint(hint)));
+        Text fullHint = Text.literal(panelHint(hint));
+        return scope -> {
+            var c = new WorldPanel<Action>(scope, width, 24);
+            boolean nether = environment == World.Environment.NETHER;
+            boolean end = environment == World.Environment.THE_END;
+            int background = nether ? 0x442b39 : end ? 0x332e4e : 0x1e3b40;
+            c.tile(0, 0, width, 24, background);
+            c.tile(1, 1, 24, 22, nether ? 0x743544 : end ? 0x53437a : 0x375967);
+            c.rect(2, 19, 22, 4, nether ? 0xba5c39 : end ? 0x8066a9 : 0x467270);
+            c.canvas.at(5, 4, icon);
+            c.name(panelName, width - 33);
+            c.label(29, 13, Text.plain(scope.plain(info.type())), SMALL, nether ? 0xffb18c : end ? 0xd8b8ff : GREEN, false);
+            if (info.locked()) {
+                var lock = text("panel.locked");
+                int x = width - 13 - scope.width(lock, SMALL, false);
+                c.lock(x, background);
+                c.right(width - 4, 13, lock, SMALL, GOLD, false);
+                c.right(x - 4, 13, Text.plain(String.valueOf(info.players())), SMALL, MUTED, false);
+            } else {
+                c.right(width - 6, 13, Text.of(messages.key("worlds.panel.online"),
+                        Arg.number("count", info.players())), SMALL, MUTED, false);
+            }
+            return Node.target(panelName, visit, c.canvas.build()).key("world-" + visit.id()).hint(fullHint);
+        };
     }
 
     // Common stored items without a flat sprite in the 7.15 panel pack.
@@ -199,7 +243,7 @@ public final class WorldListPage {
         }
         Text detail = Text.of(messages.key("worlds.gui.detail"), Arg.text("type", environmentName),
                 Arg.number("count", world.getPlayers().size()));
-        return new Info(icon, name, detail, List.copyOf(lines));
+        return new Info(icon, name, detail, List.copyOf(lines), environmentName, settings.isLocked(), world.getPlayers().size());
     }
 
     private Text enabled(boolean enabled) {
