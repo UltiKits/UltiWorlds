@@ -94,7 +94,8 @@ public final class WorldListPage {
                     var panel = new WorldPanel<Action>(scope, 288, 90);
                     panel.header(title, heading);
                     panel.canvas.at(136, 37, Node.icon(UiIcon.item(Material.MAP), 16));
-                    panel.label((288 - scope.width(empty, BODY, false)) / 2, 63, empty, BODY, MUTED, false);
+                    Text caption = panel.fit(empty, BODY, false, 276);
+                    panel.label((288 - scope.width(caption, BODY, false)) / 2, 63, caption, BODY, MUTED, false);
                     return panel.canvas.build();
                 }
 
@@ -120,7 +121,7 @@ public final class WorldListPage {
             for (int i = 0; i < cards.size(); i++) {
                 panel.canvas.at(i % 2 * 146, 32 + i / 2 * 27, cards.get(i).build(scope));
             }
-            panel.label(3, 144, text("panel.travel"), BODY, MUTED, false);
+            panel.label(3, 144, panel.fit(text("panel.travel"), BODY, false, 174), BODY, MUTED, false);
             if (total > 1) {
                 panel.pageKey(false, text("gui.previous"), page > 1 ? new Page(page - 1) : null);
                 panel.pageKey(true, text("gui.next"), page < total ? new Page(page + 1) : null);
@@ -138,13 +139,20 @@ public final class WorldListPage {
         var icon = Node.<Action>icon(UiIcon.item(panelIcon(info.icon())), 16);
         var environment = world.getEnvironment();
         Component hint = Component.empty().append(name).appendNewline().append(Component.text(world.getName()));
+        // Group already-coloured lines under their common colour. Unstyled overrides
+        // must keep the client's default colour, so leave those groups unstyled.
+        Component details = Component.empty();
+        boolean coloured = true;
         for (Text line : info.lines()) {
-            hint = hint.appendNewline().append(messages.render(line, player));
+            Component rendered = messages.render(line, player);
+            coloured &= rendered.color() != null || rendered.equals(Component.empty());
+            details = details.appendNewline().append(rendered);
         }
+        var panelDetails = coloured ? details.color(NamedTextColor.GRAY) : details;
         var visit = new Visit(world.getUID(), world.getName());
-        Text tooltip = Text.literal(hint);
+        Text tooltip = Text.literal(hint.append(details));
         plain.option(ChoiceOption.<Action>builder(visit, info.name()).detail(info.detail()).tooltip(tooltip).build());
-        Text fullHint = Text.literal(panelHint(hint));
+        Text fullHint = Text.literal(panelHint(hint.append(panelDetails)).compact());
         return scope -> {
             var c = new WorldPanel<Action>(scope, width, 24);
             boolean nether = environment == World.Environment.NETHER;
@@ -155,16 +163,16 @@ public final class WorldListPage {
             c.rect(2, 19, 22, 4, nether ? 0xba5c39 : end ? 0x8066a9 : 0x467270);
             c.canvas.at(5, 4, icon);
             c.name(panelName, width - 33);
-            c.label(29, 13, Text.plain(scope.plain(info.type())), SMALL, nether ? 0xffb18c : end ? 0xd8b8ff : GREEN, false);
+            c.label(29, 13, c.fit(info.type(), SMALL, false, 42), SMALL, nether ? 0xffb18c : end ? 0xd8b8ff : GREEN, false);
             if (info.locked()) {
-                var lock = text("panel.locked");
+                var lock = c.fit(text("panel.locked"), SMALL, false, 34);
                 int x = width - 13 - scope.width(lock, SMALL, false);
                 c.lock(x, background);
                 c.right(width - 4, 13, lock, SMALL, GOLD, false);
                 c.right(x - 4, 13, Text.plain(String.valueOf(info.players())), SMALL, MUTED, false);
             } else {
-                c.right(width - 6, 13, Text.of(messages.key("worlds.panel.online"),
-                        Arg.number("count", info.players())), SMALL, MUTED, false);
+                Text online = Text.of(messages.key("worlds.panel.online"), Arg.number("count", info.players()));
+                c.right(width - 6, 13, c.fit(online, SMALL, false, 60), SMALL, MUTED, false);
             }
             return Node.target(panelName, visit, c.canvas.build()).key("world-" + visit.id()).hint(fullHint);
         };
@@ -203,7 +211,8 @@ public final class WorldListPage {
             };
         }
         String displayName = settings.getDisplayName() == null ? world.getName() : settings.getDisplayName();
-        var name = Text.literal(LegacyConfigText.itemText(displayName));
+        var name = displayName.equals(world.getName()) ? Text.plain(displayName)
+                : Text.literal(LegacyConfigText.itemText(displayName));
         var lines = new ArrayList<Text>();
         List<String> description = WorldSettings.descriptionLines(settings.getDescription());
         for (String line : description) {

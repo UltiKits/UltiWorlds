@@ -9,6 +9,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- For custom translations, the plain dialog still uses `worlds.gui.title`, `count`, `detail` and `delete.{title,summary,body,ok}` under the same prefix. Customize the panel separately with `worlds.panel.{title,count,travel,online,locked}` and `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`. Both use `worlds.gui.delete.cancel`. The plain dialog's bottom exit uses `worlds.panel.leave`.
+- 自定义语言时，普通版仍使用 `worlds.gui.{title,count,detail}` 和 `worlds.gui.delete.{title,summary,body,ok}`。面板列表请改 `worlds.panel.{title,count,travel,online,locked}`，移出确认请改 `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`。两版共用 `worlds.gui.delete.cancel`，普通版底部的离开按钮使用 `worlds.panel.leave`。
+
 - The world picker now uses dimension colors and marks locked destinations. The removal screen shows the 30-second limit and puts Cancel first.
 - 世界列表按维度配色并标出已锁定的世界。移出页显示 30 秒时限，取消按钮排在首位。
 

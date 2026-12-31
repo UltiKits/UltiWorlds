@@ -265,3 +265,4 @@ worlds.panel.effect: "<world> will be saved, unloaded and removed from UltiWorld
 worlds.panel.save: "World files will not be deleted."
 worlds.panel.ok: "Remove world"
 worlds.panel.effect_short: "This world will be saved, unloaded and removed from UltiWorlds."
+worlds.panel.leave: "Leave"

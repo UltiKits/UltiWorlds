@@ -50,7 +50,9 @@ final class WorldPanel<A> {
     void header(Text title, Text info) {
         tile(0, 0, 288, 26, 0x35325b);
         FontSize size = scope.width(info, BODY, false) + scope.width(title, TITLE, true) > 250 ? SMALL : BODY;
+        info = fit(info, size, false, 110);
         int end = 281 - scope.width(info, size, false);
+        title = fit(title, TITLE, true, end - 32);
         if (end >= 185 && scope.width(title, TITLE, true) <= 80) {
             canvas.at(108, 0, (Node<A>) LANDSCAPE);
         }
@@ -62,6 +64,7 @@ final class WorldPanel<A> {
     }
 
     void button(int x, int y, Text label, boolean primary, String key, A action) {
+        label = fit(label, BODY, primary, 135);
         var b = new WorldPanel<A>(scope, 141, 18);
         b.tile(0, 0, 141, 18, 0x0d1120);
         b.tile(0, 0, 141, 16, primary ? VIOLET : 0x38435c);
@@ -73,17 +76,22 @@ final class WorldPanel<A> {
 
     void name(Text name, int width) {
         var size = scope.width(name, BODY, true) <= width ? BODY : SMALL;
-        if (scope.width(name, size, true) > width) {
-            String value = scope.plain(name);
+        label(29, 4, fit(name, size, true, width), size, WHITE, true);
+    }
+
+    Text fit(Text text, FontSize size, boolean bold, int width) {
+        String value = scope.plain(text).replaceAll("\\R", " ");
+        Text clean = Text.plain(value);
+        if (scope.width(clean, size, bold) > width) {
             int end = 0;
             while (end < value.length()) {
                 int next = value.offsetByCodePoints(end, 1);
-                if (scope.width(Text.plain(value.substring(0, next) + "..."), size, true) > width) break;
+                if (scope.width(Text.plain(value.substring(0, next) + "..."), size, bold) > width) break;
                 end = next;
             }
-            name = Text.plain(value.substring(0, end) + "...");
+            return Text.plain(value.substring(0, end) + "...");
         }
-        label(29, 4, name, size, WHITE, true);
+        return clean;
     }
 
     void lock(int x, int background) {
@@ -105,7 +113,7 @@ final class WorldPanel<A> {
         b.tile(0, 0, 27, 16, action == null ? CARD : 0x30394f);
         b.arrow(12, 6, next, action == null ? 0xafbcd4 : VIOLET);
         Node<A> button = b.canvas.build();
-        if (action != null) button = Node.target(label, action, button).key(next ? "pager.NEXT" : "pager.PREVIOUS");
+        if (action != null) button = Node.target(fit(label, BODY, false, 135), action, button).key(next ? "pager.NEXT" : "pager.PREVIOUS");
         canvas.at(next ? 261 : 182, 140, button);
     }
 

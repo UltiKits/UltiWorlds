@@ -265,3 +265,4 @@ worlds.panel.effect: "世界 <world> 将被保存、卸载并移出 UltiWorlds �
 worlds.panel.save: "存档文件不会被删除。"
 worlds.panel.ok: "确认移出"
 worlds.panel.effect_short: "该世界将被保存、卸载并移出 UltiWorlds 管理，"
+worlds.panel.leave: "离开"

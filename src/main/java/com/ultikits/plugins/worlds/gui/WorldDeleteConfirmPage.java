@@ -85,7 +85,7 @@ public final class WorldDeleteConfirmPage {
         Arg world = Arg.string("world", worldName);
         var cancel = Text.of(messages.key("worlds.gui.delete.cancel"));
         var plain = Choice.<Boolean>builder(Text.of(messages.key("worlds.gui.delete.title"), world))
-                .theme(Theme.DARK).columns(2)
+                .theme(Theme.DARK).columns(2).cancel(Text.of(messages.key("worlds.panel.leave")))
                 .summary(Text.of(messages.key("worlds.gui.delete.summary"), world))
                 .addBody(Text.of(messages.key("worlds.gui.delete.body"), world))
                 .option(false, cancel).option(true, Text.of(messages.key("worlds.gui.delete.ok"), world)).build();
@@ -98,7 +98,7 @@ public final class WorldDeleteConfirmPage {
             var p = new WorldPanel<Boolean>(scope, 288, 126 + extra);
             p.header(title, Text.of(messages.key("worlds.panel.window"),
                     Arg.number("seconds", DeleteConfirmationWindow.WINDOW_SECONDS)));
-            Text kept = Text.of(messages.key("worlds.panel.kept"));
+            Text kept = p.fit(Text.of(messages.key("worlds.panel.kept")), BODY, false, 100);
             p.tile(0, 31, 288, 28 + extra, CARD);
             if (scope.width(name, MEDIUM, true) + scope.width(kept, BODY, false) <= 240) {
                 p.canvas.at(7, 37, Node.icon(UiIcon.item(Material.OAK_BOAT), 16));
@@ -121,9 +121,10 @@ public final class WorldDeleteConfirmPage {
             if (scope.width(effect, BODY, false) > 276) {
                 effect = Text.of(messages.key("worlds.panel.effect_short"));
             }
-            p.label(6, 72 + extra, effect, scope.width(effect, BODY, false) > 276 ? SMALL : BODY, WHITE, false);
-            p.label(6, 90 + extra, Text.of(messages.key("worlds.panel.save")), BODY, GREEN, false);
-            p.button(0, 103 + extra, Text.plain(scope.plain(cancel)), false, "cancel", false);
+            var size = scope.width(effect, BODY, false) > 276 ? SMALL : BODY;
+            p.label(6, 72 + extra, p.fit(effect, size, false, 276), size, WHITE, false);
+            p.label(6, 90 + extra, p.fit(Text.of(messages.key("worlds.panel.save")), BODY, false, 276), BODY, GREEN, false);
+            p.button(0, 103 + extra, cancel, false, "cancel", false);
             p.button(147, 103 + extra, Text.of(messages.key("worlds.panel.ok")), true, "remove", true);
             return p.canvas.build();
         });

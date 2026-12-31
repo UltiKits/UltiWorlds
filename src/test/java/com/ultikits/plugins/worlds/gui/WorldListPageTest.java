@@ -290,6 +290,7 @@ class WorldListPageTest {
             World world = addWorld(server, World.Environment.NORMAL);
             worlds.changeSettings(world.getName(), settings -> {
                 settings.setLocked(true);
+                settings.setDescription("One line of description");
                 settings.setDisplayName("W世界".repeat(25) + world.getName());
             });
         }
@@ -304,10 +305,10 @@ class WorldListPageTest {
         var scope = TestLayout.scope(layout, locale, t -> messages.render(t, locale));
         var packed = TestLayout.record(layout, scope);
         assertThat(packed.lines()).contains(language.equals("en") ? "Locked" : "已锁定");
-        checkSize(layout, scope, language);
         assertThat(packed.lines()).contains(language.equals("en") ? "Select a world to travel" : "选择世界即可传送");
         assertThat(packed.targets().stream().filter(t -> t.key() != null && t.key().startsWith("world-")))
-                .hasSize(8).allMatch(t -> t.hint().contains("W世界".repeat(25)));
+                .hasSize(8).allMatch(t -> t.hint().contains("W世界".repeat(25)) && t.hint().contains("One line of description"));
+        checkSize(layout, scope, language);
         var plain = (com.ultikits.ultitools.ui.Choice<?>) TestLayout.plainPages(layout, scope).getFirst();
         assertThat(plain.options().stream().filter(option -> scope.plain(option.label()).contains("W世界"))
                 .map(option -> scope.plain(option.detail()))).hasSize(8)
@@ -360,10 +361,48 @@ class WorldListPageTest {
         var locale = java.util.Locale.forLanguageTag(language);
         var scope = TestLayout.scope(layout, locale, t -> messages.render(t, locale));
         checkSize(layout, scope, "remove-" + language);
+        var plain = (Choice<?>) layout.fallback();
+        assertThat(plain.options()).extracting(o -> scope.plain(o.label())).first()
+                .isEqualTo(language.equals("en") ? "Cancel" : "取消");
+        assertThat(scope.plain(plain.cancel())).isEqualTo(language.equals("en") ? "Leave" : "离开");
         var packed = TestLayout.record(layout, scope);
         assertThat(String.join("", packed.lines())).contains(name);
         assertThat(packed.targets()).extracting(t -> t.key()).containsExactly("cancel", "remove");
         assertThat(packed.clickKey("cancel")).isEqualTo(false);
         assertThat(packed.clickKey("remove")).isEqualTo(true);
+    }
+
+    @Test
+    void oversizedTranslationsKeepPanelActions(ServerMock server) {
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        var empty = page.layout(new WorldListPage.Page(1));
+        assertThat(TestLayout.record(empty, oversized(empty)).lines()).anyMatch(line -> line.endsWith("..."));
+        for (int i = 0; i < 9; i++) {
+            var world = addWorld(server, World.Environment.NORMAL);
+            if (i % 2 == 0) worlds.changeSettings(world.getName(), s -> s.setLocked(true));
+        }
+        var list = page.layout(new WorldListPage.Page(1));
+        var packed = TestLayout.record(list, oversized(list));
+        assertThat(packed.targets()).hasSize(9);
+        assertThat(packed.clickKey("pager.NEXT")).isEqualTo(new WorldListPage.Page(2));
+        var prompt = new WorldDeleteConfirmPage(player, worlds, "&cHarbor", ui, scheduler, messages).prompt();
+        var removal = TestLayout.record(prompt, oversized(prompt));
+        assertThat(removal.lines()).contains("&cHarbor");
+        assertThat(removal.clickKey("cancel")).isEqualTo(false);
+        assertThat(removal.clickKey("remove")).isEqualTo(true);
+    }
+
+    @Test
+    void literalFolderNameIsNotLegacyMarkup(ServerMock server) {
+        var world = server.addSimpleWorld("&cHarbor");
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        assertThat(messages.render(page.info(world).name(), player)).isEqualTo(Component.text("&cHarbor"));
+    }
+
+    private BuildScope oversized(Layout<?> layout) {
+        return TestLayout.scope(layout, java.util.Locale.ENGLISH, t -> t instanceof Text.Translated
+                ? Component.text("Very long translation 世界".repeat(30) + "\nmore").decorate(
+                        net.kyori.adventure.text.format.TextDecoration.ITALIC)
+                : messages.render(t, player));
     }
 }
