@@ -1009,7 +1009,8 @@ public class WorldService {
             }
         }
         if (left > 0) {
-            playersLeft.accept(Text.of(messages.key(left == 1 ? "worlds.error.players_left_one" : "worlds.error.players_left"),
+            playersLeft.accept(Text.of(left == 1
+                    ? messages.key("worlds.error.players_left_one") : messages.key("worlds.error.players_left"),
                     Arg.string("count", String.valueOf(left)), Arg.string("world", world.getName())));
         }
         return left == 0;

@@ -95,7 +95,8 @@ public class WorldCommand extends BaseCommandExecutor {
         for (World world : worlds) {
             WorldSettings settings = worldService.getOrCreateSettings(world.getName());
             int players = world.getPlayers().size();
-            messages.send(player, messages.key(players == 1 ? "worlds.world.list.item_one" : "worlds.world.list.item"),
+            messages.send(player, players == 1
+                    ? messages.key("worlds.world.list.item_one") : messages.key("worlds.world.list.item"),
                 Arg.component("name", LegacyConfigText.displayName(settings, world.getName())),
                 Arg.string("players", String.valueOf(players)));
         }
