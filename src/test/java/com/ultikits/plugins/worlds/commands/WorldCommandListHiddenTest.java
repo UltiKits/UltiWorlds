@@ -43,5 +43,11 @@ class WorldCommandListHiddenTest {
         replies.assertMessage(player, messages.key("worlds.world.list.item"),
                 Arg.string("name", visible.getName()), Arg.string("players", "0"));
         assertThat(player.nextComponentMessage()).isNull();
+        player.teleport(visible.getSpawnLocation());
+        while (player.nextComponentMessage() != null) { /* drain travel messages */ }
+        assertThat(server.dispatchCommand(player, "world list")).isTrue();
+        replies.assertMessage(player, messages.key("worlds.world.list.header"), Arg.string("count", "1"));
+        assertThat(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(player.nextComponentMessage())).endsWith("(1 player)");
     }
 }

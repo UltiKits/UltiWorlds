@@ -399,6 +399,17 @@ class WorldListPageTest {
         assertThat(messages.render(page.info(world).name(), player)).isEqualTo(Component.text("&cHarbor"));
     }
 
+    @ParameterizedTest
+    @CsvSource({"0,0 worlds", "1,1 world", "2,2 worlds"})
+    void visibleWorldCount(int count, String expected, ServerMock server) {
+        for (int i = 0; i < count; i++) addWorld(server, World.Environment.NORMAL);
+        var layout = new WorldListPage(player, worlds, ui, scheduler, messages).layout(new WorldListPage.Page(1));
+        var scope = TestLayout.scope(layout, java.util.Locale.ENGLISH, t -> messages.render(t, player));
+        assertThat(TestLayout.record(layout, scope).lines()).contains(expected);
+        if (count > 0) assertThat(scope.plain(((Choice<?>) layout.fallback()).body().getFirst()))
+                .isEqualTo(expected + " · Select to teleport");
+    }
+
     private BuildScope oversized(Layout<?> layout) {
         return TestLayout.scope(layout, java.util.Locale.ENGLISH, t -> t instanceof Text.Translated
                 ? Component.text("Very long translation 世界".repeat(30) + "\nmore").decorate(

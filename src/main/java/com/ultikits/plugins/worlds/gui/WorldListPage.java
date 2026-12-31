@@ -85,7 +85,7 @@ public final class WorldListPage {
         int total = Math.max(1, (worlds.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         int page = Math.min(state.number(), total);
         var title = text("panel.title");
-        var heading = Text.of(messages.key("worlds.panel.count"), Arg.number("count", worlds.size()));
+        var heading = Text.of(messages.key(worlds.size() == 1 ? "worlds.panel.count_one" : "worlds.panel.count"), Arg.number("count", worlds.size()));
         if (worlds.isEmpty()) {
             var empty = text("gui.empty");
             return WorldPanel.page(text("gui.title"), null, new UiComponent<Action>() {
@@ -106,7 +106,7 @@ public final class WorldListPage {
             });
         }
         int start = (page - 1) * PAGE_SIZE;
-        var count = Text.of(messages.key("worlds.gui.count"), Arg.number("count", worlds.size()));
+        var count = Text.of(messages.key(worlds.size() == 1 ? "worlds.gui.count_one" : "worlds.gui.count"), Arg.number("count", worlds.size()));
         // Auto-conversion counts the heading as one of eight entries, splitting the last card off.
         var plain = Choice.<Action>builder(Text.of(messages.key("worlds.gui.title"))).theme(Theme.DARK).columns(2).addBody(count);
         var cards = new ArrayList<UiComponent<Action>>();
