@@ -7,8 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [5.0.0] - 2026-12-31
 
-Upgrade to UltiTools-API 7.15.0 or later first. Then stop the server, [back up your data](README.md#backup),
-replace the UltiWorlds JAR and start the server. The new dialogs require no changes to settings or saved data.
+Requires UltiTools-API 7.15.0 or later. Stop the server and [back up your configuration and data](README.md#backup).
+Replace both the UltiTools and UltiWorlds JARs, then start the server. The new dialogs require no changes to settings or saved data.
 
 Before upgrading from a version earlier than 4.0.0, read the sections newer than your version in order.
 If you already use 4.0.x, check any later upgrade notes in this list, especially if you use inventory isolation.
@@ -29,10 +29,13 @@ If you already use 4.0.x, check any later upgrade notes in this list, especially
 - `/world delete <name>` removes the world from management and **keeps the save on disk**. Players now see the world
   name, a reminder that the save is kept and a 30-second limit. Cancel comes first. Players see a chat message
   when confirmation expires. Local console confirmation is unchanged. Repeat the same command within 30 seconds.
+- If your client cannot display dialogs, use `/world list` to see visible worlds in chat and `/world tp <world>`
+  to teleport if the server enables that command. Players need dialog support to confirm world removal.
 
 ### Optional resource pack
 
-Players may see a prompt to download the panel pack when they next join. Declining it leaves both plain dialogs
+Once someone on the server opens a panel or a non-form dialog, such as the world picker or removal confirmation,
+players may be prompted to download the panel pack on subsequent joins. Declining it leaves both plain dialogs
 available. To turn off panels, set `mode: "off"` under `dialog-panel` in `plugins/UltiTools/config.yml`.
 Upgrading an older configuration does not add this section. If it is missing, add it yourself.
 Save the file and run `/ul reload`.
@@ -50,7 +53,7 @@ Save the file and run `/ul reload`.
 
 ### 升级说明
 
-请先将 UltiTools-API 升级到 7.15.0 或更高版本，再停服、[备份数据](README.md#备份)、替换 UltiWorlds JAR 并启动服务器。
+需要 UltiTools-API 7.15.0 或更高版本。请先停服并[备份配置和数据](README.md#备份)，再替换 UltiTools 和 UltiWorlds 两个 JAR，最后启动服务器。
 新对话框无需改动现有设置或已保存的数据。
 
 从 4.0.0 以前的版本升级时，请先按顺序阅读下列比当前版本新的章节。已使用 4.0.x 的服主也请查看列表中后续版本的升级说明，尤其是开启了背包隔离的服主。
@@ -68,10 +71,12 @@ Save the file and run `/ul reload`.
   在这种情况下，UltiTools 7.15.2 会显示替代纹理。希望图标显示一致时，可选用 `EMERALD` 等平面物品。
 - `/world delete <名称>` 将世界移出管理，**不会删除磁盘上的存档**。玩家现在会看到确认对话框，其中列出世界名、保留存档的说明和 30 秒时限。
   取消按钮排在首位，超时后聊天栏会提示确认已过期。本机控制台的确认方式不变，仍需在 30 秒内重复同一条命令。
+- 如果客户端无法显示对话框，可用 `/world list` 在聊天栏查看可见世界。服务器开启了传送命令时，可用 `/world tp <世界>` 传送。
+  玩家确认移出世界需要客户端支持对话框。
 
 ### 可选材质包
 
-玩家下次进服时可能会看到下载面板材质包的询问。拒绝后仍可使用普通版的世界列表和移出确认对话框。
+服务器上首次有人打开面板或非表单对话框（例如世界列表或移出确认）后，玩家再次进服时才可能收到下载面板材质包的询问。拒绝后仍可使用普通版的世界列表和移出确认对话框。
 要关闭面板，请在 `plugins/UltiTools/config.yml` 的 `dialog-panel` 下设置 `mode: "off"`。
 升级旧配置时不会自动添加这一节，缺少时请自行添加。保存后执行 `/ul reload`。
 
