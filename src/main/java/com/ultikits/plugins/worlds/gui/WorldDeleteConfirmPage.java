@@ -7,12 +7,15 @@ import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
 import com.ultikits.ultitools.text.Text;
 import com.ultikits.ultitools.ui.CloseReason;
-import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.Node;
+import static com.ultikits.plugins.worlds.gui.WorldPanel.*;
+import static com.ultikits.ultitools.ui.layout.FontSize.*;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
 import com.ultikits.ultitools.ui.layout.Theme;
-import com.ultikits.ultitools.ui.Tone;
 import com.ultikits.ultitools.ui.UiIcon;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -48,13 +51,7 @@ public final class WorldDeleteConfirmPage {
     public void open() {
         var origin = player.getWorld();
         Arg world = Arg.string("world", worldName);
-        Confirm prompt = Confirm.builder(Text.of(messages.key("worlds.gui.delete.title"), world))
-                .theme(Theme.DARK).yesTone(Tone.DANGER).icon(UiIcon.item(Material.BARRIER))
-                .summary(Text.of(messages.key("worlds.gui.delete.summary"), world))
-                .addBody(Text.of(messages.key("worlds.gui.delete.body"), world))
-                .yes(Text.of(messages.key("worlds.gui.delete.ok"), world))
-                .no(Text.of(messages.key("worlds.gui.delete.cancel")))
-                .build();
+        Layout<Boolean> prompt = prompt();
         ShowOptions options = ShowOptions.builder()
                 .timeout(Duration.ofSeconds(DeleteConfirmationWindow.WINDOW_SECONDS)).build();
         var session = ui.show(player, prompt, options);
@@ -81,6 +78,55 @@ public final class WorldDeleteConfirmPage {
                 System.getLogger(WorldDeleteConfirmPage.class.getName()).log(System.Logger.Level.ERROR, error::toString, error);
             }
             return null;
+        });
+    }
+
+    Layout<Boolean> prompt() {
+        Arg world = Arg.string("world", worldName);
+        var cancel = Text.of(messages.key("worlds.gui.delete.cancel"));
+        var plain = Choice.<Boolean>builder(Text.of(messages.key("worlds.gui.delete.title"), world))
+                .theme(Theme.DARK).columns(2).cancel(Text.of(messages.key("worlds.panel.leave")))
+                .summary(Text.of(messages.key("worlds.gui.delete.summary"), world))
+                .addBody(Text.of(messages.key("worlds.gui.delete.body"), world))
+                .option(false, cancel).option(true, Text.of(messages.key("worlds.gui.delete.ok"), world)).build();
+        Text title = Text.of(messages.key("worlds.panel.remove"));
+        return WorldPanel.page(title, plain, scope -> {
+            // Imported worlds can exceed the 32-character creation limit.
+            Text name = Text.plain(worldName);
+            boolean multiline = scope.width(name, SMALL, true) > 276;
+            int extra = multiline ? 36 : 0;
+            var p = new WorldPanel<Boolean>(scope, 288, 126 + extra);
+            p.header(title, Text.of(messages.key("worlds.panel.window"),
+                    Arg.number("seconds", DeleteConfirmationWindow.WINDOW_SECONDS)));
+            Text kept = p.fit(Text.of(messages.key("worlds.panel.kept")), BODY, false, 100);
+            p.tile(0, 31, 288, 28 + extra, CARD);
+            if (scope.width(name, MEDIUM, true) + scope.width(kept, BODY, false) <= 240) {
+                p.canvas.at(7, 37, Node.icon(UiIcon.item(Material.OAK_BOAT), 16));
+                p.label(30, 36, name, MEDIUM, WHITE, true);
+                p.right(278, 36, kept, BODY, GREEN, false);
+            } else {
+                int y = 36;
+                for (int start = 0; start < worldName.length(); y += 9) {
+                    int end = worldName.offsetByCodePoints(start, 1);
+                    while (end < worldName.length()) {
+                        int next = worldName.offsetByCodePoints(end, 1);
+                        if (scope.width(Text.plain(worldName.substring(start, next)), SMALL, true) > 276) break;
+                        end = next;
+                    }
+                    p.label(6, y, Text.plain(worldName.substring(start, end)), SMALL, WHITE, true);
+                    start = end;
+                }
+            }
+            Text effect = Text.of(messages.key("worlds.panel.effect"), world);
+            if (scope.width(effect, BODY, false) > 276) {
+                effect = Text.of(messages.key("worlds.panel.effect_short"));
+            }
+            var size = scope.width(effect, BODY, false) > 276 ? SMALL : BODY;
+            p.label(6, 72 + extra, p.fit(effect, size, false, 276), size, WHITE, false);
+            p.label(6, 90 + extra, p.fit(Text.of(messages.key("worlds.panel.save")), BODY, false, 276), BODY, GREEN, false);
+            p.button(0, 103 + extra, cancel, false, "cancel", false);
+            p.button(147, 103 + extra, Text.of(messages.key("worlds.panel.ok")), true, "remove", true);
+            return p.canvas.build();
         });
     }
 

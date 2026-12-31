@@ -2,7 +2,8 @@ package com.ultikits.plugins.worlds.testsupport;
 
 import com.ultikits.plugins.worlds.commands.WorldCommand;
 import com.ultikits.ultitools.ui.CloseReason;
-import com.ultikits.ultitools.ui.Confirm;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.Choice;
 import com.ultikits.ultitools.ui.ShowOptions;
 import com.ultikits.ultitools.ui.UiResult;
 import com.ultikits.ultitools.ui.UiService;
@@ -30,7 +31,7 @@ public final class DeleteDialogs implements AutoCloseable {
         field.setAccessible(true);
         original = field.get(command);
         UiService ui = mock(UiService.class);
-        when(ui.show(any(Player.class), any(Confirm.class), any(ShowOptions.class))).thenAnswer(call -> {
+        when(ui.show(any(Player.class), any(Layout.class), any(ShowOptions.class))).thenAnswer(call -> {
             if (latest != null) {
                 latest.dismiss(CloseReason.REPLACED);
             }
@@ -60,8 +61,10 @@ public final class DeleteDialogs implements AutoCloseable {
         field.set(command, original);
     }
 
-    public record Dialog(Player player, Confirm intent, ShowOptions options,
+    public record Dialog(Player player, Layout<Boolean> layout, ShowOptions options,
                          CompletableFuture<UiResult<Boolean>> result) {
+        public Choice<Boolean> intent() { return (Choice<Boolean>) layout.fallback(); }
+
         public void dismiss(CloseReason reason) {
             result.complete(new UiResult.Closed<>(reason));
         }

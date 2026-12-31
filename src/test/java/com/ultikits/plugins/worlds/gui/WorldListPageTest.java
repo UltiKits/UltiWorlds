@@ -5,6 +5,10 @@ import com.ultikits.ultitools.testkit.ui.TestLayout;
 import com.ultikits.ultitools.testkit.ui.TestDialogs;
 import com.ultikits.ultitools.testkit.time.TestTime;
 import com.ultikits.ultitools.ui.Choice;
+import com.ultikits.ultitools.ui.Layout;
+import com.ultikits.ultitools.ui.layout.BuildScope;
+import com.ultikits.ultitools.ui.layout.LayoutPart;
+import com.ultikits.ultitools.ui.layout.UiComponent;
 import com.ultikits.ultitools.ui.layout.Node;
 import com.ultikits.ultitools.ui.layout.Theme;
 import com.ultikits.plugins.worlds.service.WorldService;
@@ -284,7 +288,11 @@ class WorldListPageTest {
         UltiTools.getInstance().getConfig().set("language", language);
         for (int i = 0; i < 9; i++) {
             World world = addWorld(server, World.Environment.NORMAL);
-            worlds.changeSettings(world.getName(), settings -> settings.setDisplayName("W世界".repeat(25) + world.getName()));
+            worlds.changeSettings(world.getName(), settings -> {
+                settings.setLocked(true);
+                settings.setDescription("One line of description");
+                settings.setDisplayName("W世界".repeat(25) + world.getName());
+            });
         }
         var page = new WorldListPage(player, worlds, ui, scheduler, messages);
         var layout = page.layout(new WorldListPage.Page(1));
@@ -296,8 +304,11 @@ class WorldListPageTest {
         }
         var scope = TestLayout.scope(layout, locale, t -> messages.render(t, locale));
         var packed = TestLayout.record(layout, scope);
+        assertThat(packed.lines()).contains(language.equals("en") ? "Locked" : "已锁定");
+        assertThat(packed.lines()).contains(language.equals("en") ? "Select a world to travel" : "选择世界即可传送");
         assertThat(packed.targets().stream().filter(t -> t.key() != null && t.key().startsWith("world-")))
-                .hasSize(8).allMatch(t -> t.hint().contains("W世界".repeat(25)));
+                .hasSize(8).allMatch(t -> t.hint().contains("W世界".repeat(25)) && t.hint().contains("One line of description"));
+        checkSize(layout, scope, language);
         var plain = (com.ultikits.ultitools.ui.Choice<?>) TestLayout.plainPages(layout, scope).getFirst();
         assertThat(plain.options().stream().filter(option -> scope.plain(option.label()).contains("W世界"))
                 .map(option -> scope.plain(option.detail()))).hasSize(8)
@@ -318,5 +329,91 @@ class WorldListPageTest {
 
     private static String plain(Component component) {
         return PlainTextComponentSerializer.plainText().serialize(component);
+    }
+
+    private static Node.Stack<?> canvas(Layout<?> layout, BuildScope scope) {
+        return (Node.Stack<?>) (layout.root() instanceof UiComponent<?> component
+                ? component.build(scope) : layout.root());
+    }
+
+    // Public layout input only. TestLayout does not expose the client-side font encoding.
+    private static void checkSize(Layout<?> layout, BuildScope scope, String page) {
+        var leave = layout.parts().style(layout.theme(), LayoutPart.LEAVE, layout.partState());
+        assertThat(leave.fill()).isEqualTo(0x252c41);
+        assertThat(leave.textColor()).isEqualTo(0xc0c9df);
+        assertThat(leave.topLeftRadius()).isZero();
+        var root = canvas(layout, scope);
+        assertThat(root.width()).isEqualTo(288);
+        assertThat(root.height()).isLessThanOrEqualTo(162);
+        int size = new com.google.gson.GsonBuilder()
+                .registerTypeAdapter(Node.class, (com.google.gson.JsonSerializer<Node<?>>)
+                        (node, type, context) -> context.serialize(node, node.getClass()))
+                .create().toJson(root).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        System.out.println(page + " layout JSON bytes " + size);
+        assertThat(size).isGreaterThan(2000).isLessThan(120 * 1024);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "zh"})
+    void removalShowsFullNameAndCancelFirst(String language) {
+        String name = "Northern-Aurora-Observatory-" + "W".repeat(90);
+        var layout = new WorldDeleteConfirmPage(player, worlds, name, ui, scheduler, messages).prompt();
+        var locale = java.util.Locale.forLanguageTag(language);
+        var scope = TestLayout.scope(layout, locale, t -> messages.render(t, locale));
+        checkSize(layout, scope, "remove-" + language);
+        var plain = (Choice<?>) layout.fallback();
+        assertThat(plain.options()).extracting(o -> scope.plain(o.label())).first()
+                .isEqualTo(language.equals("en") ? "Cancel" : "取消");
+        assertThat(scope.plain(plain.cancel())).isEqualTo(language.equals("en") ? "Leave" : "离开");
+        var packed = TestLayout.record(layout, scope);
+        assertThat(String.join("", packed.lines())).contains(name);
+        assertThat(packed.targets()).extracting(t -> t.key()).containsExactly("cancel", "remove");
+        assertThat(packed.clickKey("cancel")).isEqualTo(false);
+        assertThat(packed.clickKey("remove")).isEqualTo(true);
+    }
+
+    @Test
+    void oversizedTranslationsKeepPanelActions(ServerMock server) {
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        var empty = page.layout(new WorldListPage.Page(1));
+        assertThat(TestLayout.record(empty, oversized(empty)).lines()).anyMatch(line -> line.endsWith("..."));
+        for (int i = 0; i < 9; i++) {
+            var world = addWorld(server, World.Environment.NORMAL);
+            if (i % 2 == 0) worlds.changeSettings(world.getName(), s -> s.setLocked(true));
+        }
+        var list = page.layout(new WorldListPage.Page(1));
+        var packed = TestLayout.record(list, oversized(list));
+        assertThat(packed.targets()).hasSize(9);
+        assertThat(packed.clickKey("pager.NEXT")).isEqualTo(new WorldListPage.Page(2));
+        var prompt = new WorldDeleteConfirmPage(player, worlds, "&cHarbor", ui, scheduler, messages).prompt();
+        var removal = TestLayout.record(prompt, oversized(prompt));
+        assertThat(removal.lines()).contains("&cHarbor");
+        assertThat(removal.clickKey("cancel")).isEqualTo(false);
+        assertThat(removal.clickKey("remove")).isEqualTo(true);
+    }
+
+    @Test
+    void literalFolderNameIsNotLegacyMarkup(ServerMock server) {
+        var world = server.addSimpleWorld("&cHarbor");
+        var page = new WorldListPage(player, worlds, ui, scheduler, messages);
+        assertThat(messages.render(page.info(world).name(), player)).isEqualTo(Component.text("&cHarbor"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,0 worlds", "1,1 world", "2,2 worlds"})
+    void visibleWorldCount(int count, String expected, ServerMock server) {
+        for (int i = 0; i < count; i++) addWorld(server, World.Environment.NORMAL);
+        var layout = new WorldListPage(player, worlds, ui, scheduler, messages).layout(new WorldListPage.Page(1));
+        var scope = TestLayout.scope(layout, java.util.Locale.ENGLISH, t -> messages.render(t, player));
+        assertThat(TestLayout.record(layout, scope).lines()).contains(expected);
+        if (count > 0) assertThat(scope.plain(((Choice<?>) layout.fallback()).body().getFirst()))
+                .isEqualTo(expected + " · Select to teleport");
+    }
+
+    private BuildScope oversized(Layout<?> layout) {
+        return TestLayout.scope(layout, java.util.Locale.ENGLISH, t -> t instanceof Text.Translated
+                ? Component.text("Very long translation 世界".repeat(30) + "\nmore").decorate(
+                        net.kyori.adventure.text.format.TextDecoration.ITALIC)
+                : messages.render(t, player));
     }
 }

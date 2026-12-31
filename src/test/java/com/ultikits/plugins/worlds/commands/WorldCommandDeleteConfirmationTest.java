@@ -317,8 +317,8 @@ class WorldCommandDeleteConfirmationTest {
     private Dialog open() {
         request(WORLD);
         Dialog page = dialogs.shownTo(player);
-        assertThat(plain(page.intent().yes())).isEqualTo("Remove " + WORLD);
-        assertThat(plain(page.intent().no())).isEqualTo("Cancel");
+        assertThat(plain(page.intent().options().getLast().label())).isEqualTo("Remove " + WORLD);
+        assertThat(plain(page.intent().options().getFirst().label())).isEqualTo("Cancel");
         assertThat(plain(page.intent().body().getFirst())).contains(WORLD, "unloaded", "save will remain on disk");
         return page;
     }

@@ -42,7 +42,7 @@ class MovePlayersOutTest {
     private static final String UNLOAD_OUT = "World is being unloaded, you have been teleported to the default world";
     private static final String NO_PERMISSION = "You don't have permission to enter this world!";
     private static final String ONE_LEFT =
-            "1 player(s) could not be moved to the default world and are still in world arena.";
+            "1 player could not be moved to the default world and is still in world arena.";
 
     @Autowired
     private WorldConfig config;
@@ -255,7 +255,7 @@ class MovePlayersOutTest {
 
         assertThat(admin.getWorld()).isSameAs(main);
         assertThat(replies(admin)).containsExactly("World world has been blocked",
-                "1 player(s) could not be moved to the default world and are still in world world.");
+                "1 player could not be moved to the default world and is still in world world.");
     }
 
     private void assertOwnVisitRefused() {

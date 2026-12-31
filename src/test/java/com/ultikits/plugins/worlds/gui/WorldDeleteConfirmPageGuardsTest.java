@@ -84,10 +84,9 @@ class WorldDeleteConfirmPageGuardsTest {
         dialogs = null;
         assertThat(server.dispatchCommand(player, "world delete " + WORLD)).isTrue();
         time.advanceTicks(2);
-        var shown = live.current(player).orElseThrow();
-        assertThat(shown.title()).contains(WORLD);
-        assertThat(shown.buttons()).contains("Remove " + WORLD, "Cancel");
-        live.click(player, yes);
+        var shown = live.layout(player).orElseThrow();
+        assertThat(shown.lines()).contains(WORLD, "Cancel", "Remove world", "Valid for 30s");
+        live.clickKey(player, yes ? "remove" : "cancel");
         time.advanceTicks(4);
         assertThat(calls.deletions).hasSize(yes ? 1 : 0);
         assertThat(live.current(player)).isEmpty();
@@ -241,12 +240,11 @@ class WorldDeleteConfirmPageGuardsTest {
         assertThat(calls.deletions).isEmpty();
         time.advanceTicks(1);
         Dialog window = dialogs.shownTo(player);
-        assertThat(window.intent().yesTone()).isEqualTo(com.ultikits.ultitools.ui.Tone.DANGER);
         var prompt = window.intent();
         assertThat(prompt.explicitTheme()).isEqualTo(Theme.DARK);
-        assertThat(prompt.icon()).isEqualTo(com.ultikits.ultitools.ui.UiIcon.item(org.bukkit.Material.BARRIER));
+        assertThat(prompt.options()).extracting(o -> o.value()).containsExactly(false, true);
         var serializer = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection();
-        for (var label : java.util.List.of(prompt.title(), prompt.yes(), prompt.no())) {
+        for (var label : java.util.List.of(prompt.title(), prompt.options().getLast().label(), prompt.options().getFirst().label())) {
             assertThat(serializer.serialize(messages.render(label, player))).doesNotContain("§");
         }
         assertThat(window.intent().summary()).isNotNull();
