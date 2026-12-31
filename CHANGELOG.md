@@ -23,23 +23,30 @@ If you already use 4.0.x, check any later upgrade notes in this list, especially
 
 - `/world` lists eight worlds per page with environment and player counts. Colors distinguish dimensions, and locked
   destinations are marked. Hover for details or select an available world to teleport.
+- UltiWorlds substitutes some custom panel icons, such as a sapling for a grass block. On UltiTools 7.15.0,
+  an item without a matching texture can leave a blank space. UltiTools 7.15.2 uses a fallback texture in that case.
+  For a consistent icon, choose a flat item such as `EMERALD`.
 - `/world delete <name>` removes the world from management and **keeps the save on disk**. Players now see the world
-  name, a reminder that the save is kept and a 30-second limit. Cancel comes first. The dialog reports expired
-  confirmations. Local console confirmation is unchanged. Repeat the same command within 30 seconds.
+  name, a reminder that the save is kept and a 30-second limit. Cancel comes first. Players see a chat message
+  when confirmation expires. Local console confirmation is unchanged. Repeat the same command within 30 seconds.
 
 ### Optional resource pack
 
 Players may see a prompt to download the panel pack when they next join. Declining it leaves both plain dialogs
-available. To turn off the panels, set `dialog-panel.mode` to `"off"` in the UltiTools configuration.
+available. To turn off panels, set `mode: "off"` under `dialog-panel` in `plugins/UltiTools/config.yml`.
+Upgrading an older configuration does not add this section. If it is missing, add it yourself.
+Save the file and run `/ul reload`.
 
 ### Custom translations
 
-- Plain dialogs still use `worlds.gui.{title,count,detail}` and `worlds.gui.delete.{title,summary,body,ok}`.
-  The exit button at the bottom uses `worlds.panel.leave`.
-- For the panel list, use `worlds.panel.{title,count,travel,online,locked}`. For removal, use
+- Plain dialogs use `worlds.gui.{title,previous,next}` and `worlds.gui.delete.{title,ok}`. New keys are
+  `worlds.gui.{count,detail,empty}` and `worlds.gui.delete.{summary,body,unavailable}`.
+  The exit button at the bottom uses the new `worlds.panel.leave` key.
+- New panel keys for the world list are `worlds.panel.{title,count,travel,online,locked}`. New removal keys are
   `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`. Both versions use `worlds.gui.delete.cancel`.
 - For a count of one, use `worlds.panel.count_one`, `worlds.gui.count_one`, `worlds.world.list.item_one` and
-  `worlds.error.players_left_one`. Other counts keep the existing keys.
+  `worlds.error.players_left_one`. All four keys are new. Other counts use the keys without `_one`.
+- The dialogs no longer use `worlds.gui.{click_to_tp,first,last}`.
 
 ### 升级说明
 
@@ -57,21 +64,26 @@ available. To turn off the panels, set `dialog-panel.mode` to `"off"` in the Ult
 ### 选择和移出世界
 
 - `/world` 每页列出 8 个世界，显示环境和人数，按维度配色并标出已锁定的世界。悬停可查看详情，点击可用的世界即可传送。
+- UltiWorlds 会替换部分自定义面板图标，例如用橡树树苗代替草方块。在 UltiTools 7.15.0 上，找不到对应纹理的物品可能留空。
+  在这种情况下，UltiTools 7.15.2 会显示替代纹理。希望图标显示一致时，可选用 `EMERALD` 等平面物品。
 - `/world delete <名称>` 将世界移出管理，**不会删除磁盘上的存档**。玩家现在会看到确认对话框，其中列出世界名、保留存档的说明和 30 秒时限。
-  取消按钮排在首位，超时后会提示确认已过期。本机控制台的确认方式不变，仍需在 30 秒内重复同一条命令。
+  取消按钮排在首位，超时后聊天栏会提示确认已过期。本机控制台的确认方式不变，仍需在 30 秒内重复同一条命令。
 
 ### 可选材质包
 
 玩家下次进服时可能会看到下载面板材质包的询问。拒绝后仍可使用普通版的世界列表和移出确认对话框。
-要关闭面板，请在 UltiTools 配置中将 `dialog-panel.mode` 设为 `"off"`。
+要关闭面板，请在 `plugins/UltiTools/config.yml` 的 `dialog-panel` 下设置 `mode: "off"`。
+升级旧配置时不会自动添加这一节，缺少时请自行添加。保存后执行 `/ul reload`。
 
 ### 自定义翻译
 
-- 普通版仍使用 `worlds.gui.{title,count,detail}` 和 `worlds.gui.delete.{title,summary,body,ok}`，底部的离开按钮使用 `worlds.panel.leave`。
-- 面板列表使用 `worlds.panel.{title,count,travel,online,locked}`，移出确认使用
+- 普通版使用 `worlds.gui.{title,previous,next}` 和 `worlds.gui.delete.{title,ok}`，新增
+  `worlds.gui.{count,detail,empty}` 和 `worlds.gui.delete.{summary,body,unavailable}`。底部的离开按钮使用新增的 `worlds.panel.leave`。
+- 面板列表新增 `worlds.panel.{title,count,travel,online,locked}`，移出确认新增
   `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`。两版共用 `worlds.gui.delete.cancel`。
 - 数量为 1 时使用 `worlds.panel.count_one`、`worlds.gui.count_one`、`worlds.world.list.item_one` 和
-  `worlds.error.players_left_one`，其他数量沿用原键。
+  `worlds.error.players_left_one`。这四个键均为新增，其他数量使用不带 `_one` 的键。
+- 对话框不再使用 `worlds.gui.{click_to_tp,first,last}`。
 
 ## [4.0.4] - 2026-12-26
 
