@@ -5,12 +5,26 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.1.0] - 2027-01-01
 
-### Changed
+Requires UltiTools-API 7.15.0 or later. To upgrade from 5.0.0, stop the server, back up your configuration and data,
+replace the UltiWorlds JAR and start the server. No settings or saved data need to change.
+If you use an earlier version, read the [5.0.0 upgrade notes](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#500---2026-12-31) first.
 
-- The world list tooltip now shows “⛔ Blocked” in brighter red by default, with or without the panel pack.
-- 世界列表的悬停提示默认用亮红色显示“⛔ 已禁止”，有无面板材质包均生效。
+### World list
+
+Hover over a blocked world in `/world` to see “⛔ Blocked” in brighter red by default, with or without the panel pack.
+The upgrade preserves any custom text or color you set for `worlds.gui.blocked`.
+
+### 升级说明
+
+需要 UltiTools-API 7.15.0 或更高版本。从 5.0.0 升级时，先停服，备份配置和数据，替换 UltiWorlds JAR 后再启动。
+无需修改设置或已保存的数据。从更早版本升级前，请先阅读 [5.0.0 升级说明](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#500---2026-12-31)。
+
+### 世界列表
+
+在 `/world` 世界列表中，将鼠标悬停在已封禁的世界上，提示中的“⛔ 已禁止”默认以更亮的红色显示，无论是否使用面板材质包。
+升级不会覆盖你为 `worlds.gui.blocked` 自定义的文字或颜色。
 
 ## [5.0.0] - 2026-12-31
 
