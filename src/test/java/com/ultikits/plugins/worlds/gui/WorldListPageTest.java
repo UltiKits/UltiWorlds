@@ -218,6 +218,30 @@ class WorldListPageTest {
         assertThat(plain(messages.render(display(render(), world).name(), player))).isEqualTo(world.getName());
     }
 
+    @ParameterizedTest
+    @CsvSource({"en,Blocked", "zh,已禁止"})
+    void blockedTooltipUsesBrightRed(String language, String label, ServerMock server) {
+        UltiTools.getInstance().getConfig().set("language", language);
+        assertThat(blockedTooltip(server, messages)).contains("&c⛔ " + label);
+    }
+
+    @Test
+    void blockedTooltipKeepsCustomTextAndColour(ServerMock server) {
+        var custom = org.mockito.Mockito.mock(Messages.class, org.mockito.AdditionalAnswers.delegatesTo(messages));
+        var override = LegacyComponentSerializer.legacyAmpersand().deserialize("&4Closed for maintenance");
+        org.mockito.Mockito.doReturn(override).when(custom)
+                .render(Text.of(messages.key("worlds.gui.blocked")), player);
+        assertThat(blockedTooltip(server, custom)).contains("&4Closed for maintenance");
+    }
+
+    private String blockedTooltip(ServerMock server, Messages catalogue) {
+        WorldMock world = addWorld(server, World.Environment.NORMAL);
+        worlds.changeSettings(world.getName(), settings -> settings.setBlocked(true));
+        var layout = new WorldListPage(player, worlds, ui, scheduler, catalogue).layout(new WorldListPage.Page(1));
+        var tooltip = ((Choice<?>) layout.fallback()).options().getFirst().tooltip();
+        return LegacyComponentSerializer.legacyAmpersand().serialize(catalogue.render(tooltip, player));
+    }
+
     @Test
     void includesProtectionLockedAndBlockedStatus(ServerMock server) {
         WorldMock world = addWorld(server, World.Environment.NORMAL);
