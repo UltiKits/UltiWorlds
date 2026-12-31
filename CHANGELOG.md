@@ -5,24 +5,90 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
-## [Unreleased]
+## [5.0.0] - 2026-12-31
 
-### Changed
+Requires UltiTools-API 7.15.0 or later. Stop the server and [back up your configuration and data](README.md#backup).
+Replace both the UltiTools and UltiWorlds JARs, then start the server. The new dialogs require no changes to settings or saved data.
 
-- For a count of one, customize `worlds.panel.count_one`, `worlds.gui.count_one`, `worlds.world.list.item_one` and `worlds.error.players_left_one`. Other counts keep the existing keys.
-- 数量为 1 时使用 `worlds.panel.count_one`、`worlds.gui.count_one`、`worlds.world.list.item_one` 和 `worlds.error.players_left_one`，其他数量沿用原键。
+Before upgrading from a version earlier than 4.0.0, read the sections newer than your version in order.
+If you already use 4.0.x, check any later upgrade notes in this list, especially if you use inventory isolation.
 
-- For custom translations, the plain dialog still uses `worlds.gui.title`, `count`, `detail` and `delete.{title,summary,body,ok}` under the same prefix. Customize the panel separately with `worlds.panel.{title,count,travel,online,locked}` and `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`. Both use `worlds.gui.delete.cancel`. The plain dialog's bottom exit uses `worlds.panel.leave`.
-- 自定义语言时，普通版仍使用 `worlds.gui.{title,count,detail}` 和 `worlds.gui.delete.{title,summary,body,ok}`。面板列表请改 `worlds.panel.{title,count,travel,online,locked}`，移出确认请改 `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`。两版共用 `worlds.gui.delete.cancel`，普通版底部的离开按钮使用 `worlds.panel.leave`。
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#401---2026-12-25)
+5. [4.0.4](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#404---2026-12-26)
 
-- The world picker now uses dimension colors and marks locked destinations. The removal screen shows the 30-second limit and puts Cancel first.
-- 世界列表按维度配色并标出已锁定的世界。移出页显示 30 秒时限，取消按钮排在首位。
+### World selection and removal
 
-- Requires UltiTools-API 7.15.0 or later. The new `/world` dialog shows eight worlds per page with environment and player counts. Hover for details or select a world to teleport. Players without the panel pack get a plain dialog.
-- 最低要求为 UltiTools-API 7.15.0。`/world` 对话框每页列出 8 个世界，显示环境和人数。悬停查看详情，点击传送。未安装材质包时使用普通对话框。
+- `/world` lists eight worlds per page with environment and player counts. Colors distinguish dimensions, and locked
+  destinations are marked. Hover for details or select an available world to teleport.
+- UltiWorlds substitutes some custom panel icons, such as a sapling for a grass block. On UltiTools 7.15.0,
+  an item without a matching texture can leave a blank space. UltiTools 7.15.2 uses a fallback texture in that case.
+  For a consistent icon, choose a flat item such as `EMERALD`.
+- `/world delete <name>` removes the world from management and **keeps the save on disk**. Players now see the world
+  name, a reminder that the save is kept and a 30-second limit. Cancel comes first. Players see a chat message
+  when confirmation expires. Local console confirmation is unchanged. Repeat the same command within 30 seconds.
+- If your client cannot display dialogs, use `/world list` to see visible worlds in chat and `/world tp <world>`
+  to teleport if the server enables that command. Players need dialog support to confirm world removal.
 
-- Players now confirm `/world delete` in a dialog that names the world and explains that the save stays on disk. The dialog reports expiry after 30 seconds. Console confirmation is unchanged.
-- 玩家执行 `/world delete` 时，对话框会显示世界名并说明存档会保留。30 秒超时后会提示确认已过期。控制台确认方式不变。
+### Optional resource pack
+
+Once someone on the server opens a panel or a non-form dialog, such as the world picker or removal confirmation,
+players may be prompted to download the panel pack on subsequent joins. Declining it leaves both plain dialogs
+available. To turn off panels, set `mode: "off"` under `dialog-panel` in `plugins/UltiTools/config.yml`.
+Upgrading an older configuration does not add this section. If it is missing, add it yourself.
+Save the file and run `/ul reload`.
+
+### Custom translations
+
+- Plain dialogs use `worlds.gui.{title,previous,next}` and `worlds.gui.delete.{title,ok}`. New keys are
+  `worlds.gui.{count,detail,empty}` and `worlds.gui.delete.{summary,body,unavailable}`.
+  The exit button at the bottom uses the new `worlds.panel.leave` key.
+- New panel keys for the world list are `worlds.panel.{title,count,travel,online,locked}`. New removal keys are
+  `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`. Both versions use `worlds.gui.delete.cancel`.
+- For a count of one, use `worlds.panel.count_one`, `worlds.gui.count_one`, `worlds.world.list.item_one` and
+  `worlds.error.players_left_one`. All four keys are new. Other counts use the keys without `_one`.
+- The dialogs no longer use `worlds.gui.{click_to_tp,first,last}`.
+
+### 升级说明
+
+需要 UltiTools-API 7.15.0 或更高版本。请先停服并[备份配置和数据](README.md#备份)，再替换 UltiTools 和 UltiWorlds 两个 JAR，最后启动服务器。
+新对话框无需改动现有设置或已保存的数据。
+
+从 4.0.0 以前的版本升级时，请先按顺序阅读下列比当前版本新的章节。已使用 4.0.x 的服主也请查看列表中后续版本的升级说明，尤其是开启了背包隔离的服主。
+
+1. [2.0.0](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#200---2026-10-21)
+2. [3.0.0](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#300---2026-12-07)
+3. [4.0.0](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#400---2026-12-24)
+4. [4.0.1](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#401---2026-12-25)
+5. [4.0.4](https://github.com/UltiKits/UltiWorlds/blob/v5.0.0/CHANGELOG.md#404---2026-12-26)
+
+### 选择和移出世界
+
+- `/world` 每页列出 8 个世界，显示环境和人数，按维度配色并标出已锁定的世界。悬停可查看详情，点击可用的世界即可传送。
+- UltiWorlds 会替换部分自定义面板图标，例如用橡树树苗代替草方块。在 UltiTools 7.15.0 上，找不到对应纹理的物品可能留空。
+  在这种情况下，UltiTools 7.15.2 会显示替代纹理。希望图标显示一致时，可选用 `EMERALD` 等平面物品。
+- `/world delete <名称>` 将世界移出管理，**不会删除磁盘上的存档**。玩家现在会看到确认对话框，其中列出世界名、保留存档的说明和 30 秒时限。
+  取消按钮排在首位，超时后聊天栏会提示确认已过期。本机控制台的确认方式不变，仍需在 30 秒内重复同一条命令。
+- 如果客户端无法显示对话框，可用 `/world list` 在聊天栏查看可见世界。服务器开启了传送命令时，可用 `/world tp <世界>` 传送。
+  玩家确认移出世界需要客户端支持对话框。
+
+### 可选材质包
+
+服务器上首次有人打开面板或非表单对话框（例如世界列表或移出确认）后，玩家再次进服时才可能收到下载面板材质包的询问。拒绝后仍可使用普通版的世界列表和移出确认对话框。
+要关闭面板，请在 `plugins/UltiTools/config.yml` 的 `dialog-panel` 下设置 `mode: "off"`。
+升级旧配置时不会自动添加这一节，缺少时请自行添加。保存后执行 `/ul reload`。
+
+### 自定义翻译
+
+- 普通版使用 `worlds.gui.{title,previous,next}` 和 `worlds.gui.delete.{title,ok}`，新增
+  `worlds.gui.{count,detail,empty}` 和 `worlds.gui.delete.{summary,body,unavailable}`。底部的离开按钮使用新增的 `worlds.panel.leave`。
+- 面板列表新增 `worlds.panel.{title,count,travel,online,locked}`，移出确认新增
+  `worlds.panel.{remove,window,kept,effect,effect_short,save,ok}`。两版共用 `worlds.gui.delete.cancel`。
+- 数量为 1 时使用 `worlds.panel.count_one`、`worlds.gui.count_one`、`worlds.world.list.item_one` 和
+  `worlds.error.players_left_one`。这四个键均为新增，其他数量使用不带 `_one` 的键。
+- 对话框不再使用 `worlds.gui.{click_to_tp,first,last}`。
 
 ## [4.0.4] - 2026-12-26
 
