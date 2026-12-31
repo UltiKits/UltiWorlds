@@ -85,7 +85,7 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 
 | 命令 | 权限 | 描述 |
 |------|------|------|
-| `/world` | `ultiworlds.use` | 打开世界列表对话框，每页 8 个世界，点击传送 |
+| `/world` | `ultiworlds.use` | 打开世界列表对话框，每页 8 个世界，点击传送。悬停时，已封禁世界默认显示亮红色的“⛔ 已禁止” |
 | `/world list` | `ultiworlds.use` | 列出所有世界 |
 | `/world tp <世界>` | `ultiworlds.use` | 传送到指定世界 |
 | `/world info [世界]` | `ultiworlds.use` | 查看世界的全部设置（省略时为当前世界） |
@@ -318,7 +318,7 @@ saved for the main world's group may be replaced later. Worlds in the same group
 
 | Command | Permission | Description |
 |---------|------------|-------------|
-| `/world` | `ultiworlds.use` | Open the world dialog (8 worlds per page). Select a world to teleport |
+| `/world` | `ultiworlds.use` | Open the world dialog (8 worlds per page). Select a world to teleport. Hover over a blocked world to see “⛔ Blocked” in bright red by default |
 | `/world list` | `ultiworlds.use` | List all worlds |
 | `/world tp <world>` | `ultiworlds.use` | Teleport to world |
 | `/world info [world]` | `ultiworlds.use` | View all of a world's settings (the current world when omitted) |

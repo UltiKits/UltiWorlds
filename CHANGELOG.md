@@ -5,6 +5,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- The world list tooltip now shows “⛔ Blocked” in brighter red by default, with or without the panel pack.
+- 世界列表的悬停提示默认用亮红色显示“⛔ 已禁止”，有无面板材质包均生效。
+
 ## [5.0.0] - 2026-12-31
 
 Requires UltiTools-API 7.15.0 or later. Stop the server and [back up your configuration and data](README.md#backup).
