@@ -419,6 +419,7 @@ class ProtectionTest {
 
     @Test
     void existingSneakAndBypassAreUntouched() throws Exception {
+        when(block.getType()).thenReturn(Material.CHEST);
         settings.setProtectInteract(true);
         when(player.isSneaking()).thenReturn(true);
         fire(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
@@ -426,5 +427,114 @@ class ProtectionTest {
         when(player.hasPermission("ultiworlds.bypass.protection")).thenReturn(true);
         fire(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
         verify(player, never()).setSneaking(anyBoolean());
+    }
+
+    @Test
+    void everyBlockItemCanReachPlacement() throws Exception {
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.STONE);
+        var missed = new java.util.ArrayList<Material>();
+        for (Material item : Material.values()) {
+            if (item.isLegacy() || item.isAir() || !item.isItem() || !item.asItemType().hasBlockType()) continue;
+            var event = click(Action.RIGHT_CLICK_BLOCK, item, EquipmentSlot.HAND);
+            doAnswer(call -> { missed.add(item); return null; }).when(event).setCancelled(true);
+            fire(event);
+        }
+        org.assertj.core.api.Assertions.assertThat(missed).isEmpty();
+        verify(player, never()).sendMessage(any(Component.class));
+        verify(player, never()).setSneaking(anyBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"REDSTONE", "STRING", "POWDER_SNOW_BUCKET", "WHEAT_SEEDS", "COCOA_BEANS",
+        "CARROT", "POTATO", "TORCHFLOWER_SEEDS", "PITCHER_POD", "BEETROOT_SEEDS", "SWEET_BERRIES",
+        "GLOW_BERRIES", "PUMPKIN_SEEDS", "MELON_SEEDS", "NETHER_WART"})
+    void plantingAndEatingDoNotTriggerInteractionWarnings(String name) throws Exception {
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.STONE);
+        var event = click(Action.RIGHT_CLICK_BLOCK, Material.valueOf(name), EquipmentSlot.OFF_HAND);
+        fire(event);
+        verify(event, never()).setCancelled(true);
+        verify(player, never()).sendMessage(any(Component.class));
+        verify(player, never()).setSneaking(anyBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STONE", "OAK_STAIRS", "COBBLESTONE_STAIRS"})
+    void ordinaryPlacementNeverChangesSneaking(String name) throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.valueOf(name));
+        fire(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
+        verify(player, never()).setSneaking(anyBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CHEST", "OAK_FENCE", "CAKE", "FLOWER_POT", "JUKEBOX", "CAULDRON",
+        "WATER_CAULDRON", "OAK_SIGN", "OAK_WALL_SIGN", "LEVER", "OAK_DOOR"})
+    void interactivePlacementRestoresBeforeTheNextTick(String name) throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        settings.setProtectPlace(true);
+        when(player.getCurrentInput()).thenReturn(mock(org.bukkit.Input.class));
+        when(block.getType()).thenReturn(Material.valueOf(name));
+        fire(click(Action.RIGHT_CLICK_BLOCK, Material.CARROT, EquipmentSlot.HAND));
+        verify(player).setSneaking(true);
+        var placed = mock(BlockPlaceEvent.class);
+        when(placed.getPlayer()).thenReturn(player);
+        when(placed.getBlock()).thenReturn(block);
+        fire(placed);
+        verify(placed).setCancelled(true);
+        verify(player).setSneaking(false);
+        MockBukkit.getMock().getScheduler().performOneTick();
+        verify(player).setSneaking(false);
+    }
+
+    @Test
+    void manualSneakWinsDuringFallback() throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        var input = mock(org.bukkit.Input.class);
+        when(player.getCurrentInput()).thenReturn(input);
+        when(block.getType()).thenReturn(Material.CHEST);
+        fire(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
+        when(input.isSneak()).thenReturn(true);
+        MockBukkit.getMock().getScheduler().performOneTick();
+        verify(player, never()).setSneaking(false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"quit", "death", "world"})
+    void transitionEndsPendingSecondaryUse(String transition) throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.CHEST);
+        when(player.getCurrentInput()).thenReturn(mock(org.bukkit.Input.class));
+        when(player.getWorld()).thenReturn(world);
+        fire(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
+        verify(player).setSneaking(true);
+        switch (transition) {
+            case "quit" -> {
+                var quit = mock(PlayerQuitEvent.class);
+                when(quit.getPlayer()).thenReturn(player);
+                fire(quit);
+            }
+            case "death" -> {
+                var death = mock(org.bukkit.event.entity.PlayerDeathEvent.class);
+                when(death.getEntity()).thenReturn(player);
+                fire(death);
+            }
+            case "world" -> {
+                when(world.getPersistentDataContainer()).thenReturn(mock(org.bukkit.persistence.PersistentDataContainer.class));
+                var change = mock(PlayerChangedWorldEvent.class);
+                when(change.getPlayer()).thenReturn(player);
+                when(change.getFrom()).thenReturn(world);
+                fire(change);
+            }
+        }
+        verify(player).setSneaking(false);
+        clearInvocations(player);
+        MockBukkit.getMock().getScheduler().performOneTick();
+        verifyNoInteractions(player);
     }
 }

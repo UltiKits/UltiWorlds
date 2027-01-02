@@ -60,6 +60,8 @@ import org.bukkit.event.player.PlayerEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
@@ -69,6 +71,7 @@ import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.WeakHashMap;
@@ -143,6 +146,7 @@ public class WorldListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
+        endSecondaryUse(event.getPlayer());
         protect(event, event.getPlayer(), event.getBlock().getWorld(), Protection.PLACE);
     }
 
@@ -173,20 +177,10 @@ public class WorldListener implements Listener {
             if (player.getGameMode() != GameMode.SPECTATOR && isPlacementOrBucket(item)) {
                 // Paper 26.3 useItemOn returns PASS before ItemStack.useOn for DENY + ALLOW.
                 // Secondary use skips the block but still runs native item and placement events.
-                if (!player.isSneaking()) {
-                    player.setSneaking(true);
-                    nextTick(() -> {
-                        try {
-                            if (player.getCurrentInput().isSneak()) return;
-                        } catch (NoSuchMethodError | NoClassDefFoundError olderApi) {
-                            // Older servers expose no client input snapshot.
-                        }
-                        player.setSneaking(false);
-                    });
-                }
+                if (canUseBlock(block.getType()) && !player.isSneaking()) beginSecondaryUse(player);
                 return;
             }
-            if (item.isAir() && !block.getType().isInteractable()) {
+            if (item.isAir() && !canUseBlock(block.getType())) {
                 event.setCancelled(true);
                 return;
             }
@@ -195,13 +189,54 @@ public class WorldListener implements Listener {
         notifyDenied(player, Protection.INTERACT);
     }
 
+    // Paper checks both item and empty-hand use methods, including inherited ones.
+    // Older stairs delegated to a base block. Fences can actually bind leashed mobs.
+    private static boolean canUseBlock(Material type) {
+        return !type.name().endsWith("_STAIRS") && type.isInteractable();
+    }
+
     private static boolean isPlacementOrBucket(Material item) {
         String name = item.name();
-        return (!item.isAir() && item.isBlock())
+        // The item and placed block can have different keys, e.g. string and tripwire.
+        var type = item.asItemType();
+        return (!item.isAir() && type != null && type.hasBlockType())
             || item == Material.BUCKET || (name.endsWith("_BUCKET") && item != Material.MILK_BUCKET)
             || name.endsWith("_BOAT") || name.endsWith("_RAFT") || name.endsWith("MINECART")
             || name.equals("GLOW_ITEM_FRAME") || item == Material.ITEM_FRAME || item == Material.PAINTING
             || item == Material.ARMOR_STAND || item == Material.END_CRYSTAL;
+    }
+
+    // A failed placement may have no follow-up event. A stale fallback must not
+    // restore a later click or a new connection with the same player UUID.
+    private final Map<Player, Object> secondaryUse = new IdentityHashMap<>();
+
+    private void beginSecondaryUse(Player player) {
+        Object click = new Object();
+        secondaryUse.put(player, click);
+        nextTick(() -> {
+            if (secondaryUse.get(player) == click) endSecondaryUse(player);
+        });
+        player.setSneaking(true);
+    }
+
+    private void endSecondaryUse(Player player) {
+        if (secondaryUse.remove(player) == null) return;
+        try {
+            if (player.getCurrentInput().isSneak()) return;
+        } catch (NoSuchMethodError | NoClassDefFoundError olderApi) {
+            // Older servers expose no client input snapshot.
+        }
+        player.setSneaking(false);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        endSecondaryUse(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent event) {
+        endSecondaryUse(event.getEntity());
     }
 
     private static void nextTick(Runnable task) {
@@ -236,17 +271,20 @@ public class WorldListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onFill(PlayerBucketFillEvent event) {
+        endSecondaryUse(event.getPlayer());
         if (event.getItemStack() != null && event.getItemStack().getType() == Material.MILK_BUCKET) return;
         protect(event, event.getPlayer(), event.getBlock().getWorld(), Protection.BREAK);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onCapture(PlayerBucketEntityEvent event) {
+        endSecondaryUse(event.getPlayer());
         protect(event, event.getPlayer(), event.getEntity().getWorld(), Protection.BREAK);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEmpty(PlayerBucketEmptyEvent event) {
+        endSecondaryUse(event.getPlayer());
         protect(event, event.getPlayer(), event.getBlock().getWorld(), Protection.PLACE);
     }
 
@@ -260,6 +298,7 @@ public class WorldListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onHang(HangingPlaceEvent event) {
+        endSecondaryUse(event.getPlayer());
         if (decoration(event.getEntity())) {
             protect(event, event.getPlayer(), event.getEntity().getWorld(), Protection.PLACE);
         }
@@ -274,6 +313,7 @@ public class WorldListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlace(EntityPlaceEvent event) {
+        endSecondaryUse(event.getPlayer());
         Entity entity = event.getEntity();
         if (vehicle(entity) || entity instanceof ArmorStand || entity instanceof EnderCrystal) {
             protect(event, event.getPlayer(), entity.getWorld(), Protection.PLACE);
@@ -512,6 +552,7 @@ public class WorldListener implements Listener {
 
     @EventHandler
     public void onPlayerChangeWorld(PlayerChangedWorldEvent event) {
+        endSecondaryUse(event.getPlayer());
         Player player = event.getPlayer();
         World world = player.getWorld();
         // An earlier join or world-change handler may already have redirected the player.
