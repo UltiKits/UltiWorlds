@@ -89,15 +89,7 @@ public class WorldListener implements Listener {
     // ==================== Protection Events ====================
     
     private enum Protection {
-        BREAK("worlds.protection.break_denied"),
-        PLACE("worlds.protection.place_denied"),
-        INTERACT("worlds.protection.interact_denied");
-
-        final String key;
-
-        Protection(String key) {
-            this.key = key;
-        }
+        BREAK, PLACE, INTERACT
     }
 
     // One click can produce several events. A deflected arrow can hit again on later ticks.
@@ -121,7 +113,11 @@ public class WorldListener implements Listener {
         int tick = player.getTicksLived();
         Integer previous = lastNotice.put(player, tick);
         if (previous == null || previous != tick) {
-            messages.send(player, messages.key(rule.key));
+            switch (rule) {
+                case BREAK -> messages.send(player, messages.key("worlds.protection.break_denied"));
+                case PLACE -> messages.send(player, messages.key("worlds.protection.place_denied"));
+                case INTERACT -> messages.send(player, messages.key("worlds.protection.interact_denied"));
+            }
         }
     }
 
