@@ -939,6 +939,20 @@ class WorldServiceTest {
     @Nested
     @DisplayName("Teleport Cooldown")
     class TeleportCooldown {
+        @Test
+        void roundUpUntilAllowed() throws Exception {
+            var now = new java.util.concurrent.atomic.AtomicLong();
+            UltiWorldsTestHelper.setField(worldService, "clock", (java.util.function.LongSupplier) now::get);
+            UUID id = UUID.randomUUID();
+            when(mockConfig.getTpCooldown()).thenReturn(2);
+            worldService.setTpCooldown(id);
+            for (int elapsed : new int[]{1, 1000, 1999, 2000, 2001}) {
+                now.set(elapsed);
+                assertThat(worldService.canTeleport(id)).isEqualTo(elapsed > 2000);
+                assertThat(worldService.getRemainingCooldown(id)).isEqualTo(elapsed > 2000 ? 0 : elapsed < 1000 ? 2 : 1);
+            }
+        }
+
 
         @Test
         @DisplayName("canTeleport should return true when no cooldown")
@@ -1004,11 +1018,14 @@ class WorldServiceTest {
 
         @Test
         @DisplayName("getRemainingCooldown should return 0 when cooldown expired")
-        void getRemainingCooldownExpired() {
+        void getRemainingCooldownExpired() throws Exception {
+            var now = new java.util.concurrent.atomic.AtomicLong();
+            UltiWorldsTestHelper.setField(worldService, "clock", (java.util.function.LongSupplier) now::get);
             UUID playerUuid = UUID.randomUUID();
             when(mockConfig.getTpCooldown()).thenReturn(0);
 
             worldService.setTpCooldown(playerUuid);
+            now.incrementAndGet();
             int remaining = worldService.getRemainingCooldown(playerUuid);
 
             assertThat(remaining).isEqualTo(0);

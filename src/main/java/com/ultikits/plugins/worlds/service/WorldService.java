@@ -527,8 +527,8 @@ public class WorldService {
             messages.send(player, messages.key("worlds.error.no_permission"));
             return false;
         }
-        if (!canTeleport(player.getUniqueId())) {
-            int remaining = getRemainingCooldown(player.getUniqueId());
+        int remaining = getRemainingCooldown(player.getUniqueId());
+        if (remaining > 0) {
             messages.send(player, messages.key("worlds.error.cooldown"), Arg.string("time", String.valueOf(remaining)));
             return false;
         }
@@ -1231,11 +1231,7 @@ public class WorldService {
      * Check teleport cooldown.
      */
     public boolean canTeleport(UUID playerUuid) {
-        Long lastTp = liveCooldownEntry(playerUuid);
-        if (lastTp == null) {
-            return true;
-        }
-        return clock.getAsLong() - lastTp > config.getTpCooldown() * 1000L;
+        return getRemainingCooldown(playerUuid) == 0;
     }
 
     /**
@@ -1274,7 +1270,7 @@ public class WorldService {
             return 0;
         }
         long remaining = (config.getTpCooldown() * 1000L) - (clock.getAsLong() - lastTp);
-        return Math.max(0, (int) (remaining / 1000));
+        return remaining < 0 ? 0 : Math.max(1, (int) ((remaining + 999) / 1000));
     }
     
     public WorldConfig getConfig() {

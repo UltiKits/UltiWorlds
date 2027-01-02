@@ -5,6 +5,28 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [5.2.0] - 2027-01-02
+
+Requires UltiTools-API 7.15.0 or later. To upgrade from 5.1.0, stop the server, back up configuration and data,
+replace the UltiWorlds JAR and restart. No settings or saved data need to change. Review any custom protection messages.
+For earlier versions, read the [5.1.0 upgrade notes](https://github.com/UltiKits/UltiWorlds/blob/v5.1.0/CHANGELOG.md#510---2027-01-01) first.
+
+### World protection and teleport cooldown
+
+Break protection now covers bucket collection, decorations, vehicles and player attacks on non-enemy mobs.
+Placement protection covers emptying buckets, decorations, vehicles and end crystals. Interaction protection covers
+item frames and armor stand equipment. A denied teleport now shows at least one second remaining.
+
+### 升级说明
+
+需要 UltiTools-API 7.15.0 或更高版本。从 5.1.0 升级时，先停服，备份配置和数据，替换 UltiWorlds JAR 后再启动。
+无需修改设置或已保存的数据。若自定义了保护提示，请检查措辞。从更早版本升级前请先阅读 [5.1.0 升级说明](https://github.com/UltiKits/UltiWorlds/blob/v5.1.0/CHANGELOG.md#510---2027-01-01)。
+
+### 世界保护与传送冷却
+
+破坏保护新增用桶舀取、破坏装饰和载具、攻击非怪物生物。放置保护新增倒桶、放置装饰、载具与末影水晶。
+交互保护新增展示框操作和盔甲架换装。因冷却拒绝传送时，剩余时间至少显示 1 秒。
+
 ## [5.1.0] - 2027-01-01
 
 Requires UltiTools-API 7.15.0 or later. To upgrade from 5.0.0, stop the server, back up your configuration and data,

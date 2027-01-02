@@ -11,15 +11,25 @@ import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.PostConstruct;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Ambient;
 import org.bukkit.entity.Animals;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Boat;
+import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.ItemFrame;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Minecart;
+import org.bukkit.entity.Painting;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.entity.WaterMob;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -27,15 +37,25 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityPlaceEvent;
+import org.bukkit.event.hanging.HangingBreakByEntityEvent;
+import org.bukkit.event.hanging.HangingPlaceEvent;
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketEntityEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.event.world.WorldLoadEvent;
@@ -43,6 +63,7 @@ import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.WeakHashMap;
 
 /**
  * Listener for world events including protection.
@@ -67,53 +88,134 @@ public class WorldListener implements Listener {
     
     // ==================== Protection Events ====================
     
-    /**
-     * Handle block break protection.
-     */
+    private enum Protection {
+        BREAK("worlds.protection.break_denied"),
+        PLACE("worlds.protection.place_denied"),
+        INTERACT("worlds.protection.interact_denied");
+
+        final String key;
+
+        Protection(String key) {
+            this.key = key;
+        }
+    }
+
+    // One click can produce several events. A deflected arrow can hit again on later ticks.
+    // Weak keys keep neither disconnected players nor spent projectiles alive.
+    private final WeakHashMap<Player, Integer> lastNotice = new WeakHashMap<>();
+    private final WeakHashMap<Projectile, Boolean> notifiedShots = new WeakHashMap<>();
+
+    private void protect(Cancellable event, Entity actor, World world, Protection rule) {
+        Projectile shot = actor instanceof Projectile projectile ? projectile : null;
+        Object source = shot == null ? actor : shot.getShooter();
+        if (!(source instanceof Player player) || player.hasPermission("ultiworlds.bypass.protection")) return;
+        WorldSettings settings = worldService.getOrCreateSettings(world.getName());
+        boolean enabled = switch (rule) {
+            case BREAK -> settings.isProtectBreak();
+            case PLACE -> settings.isProtectPlace();
+            case INTERACT -> settings.isProtectInteract();
+        };
+        if (!enabled) return;
+        event.setCancelled(true);
+        if (shot != null && notifiedShots.put(shot, true) != null) return;
+        int tick = player.getTicksLived();
+        Integer previous = lastNotice.put(player, tick);
+        if (previous == null || previous != tick) {
+            messages.send(player, messages.key(rule.key));
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
-        Player player = event.getPlayer();
-        World world = event.getBlock().getWorld();
-        WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-        
-        if (settings.isProtectBreak() && !player.hasPermission("ultiworlds.bypass.protection")) {
-            event.setCancelled(true);
-            messages.send(player, messages.key("worlds.protection.break_denied"));
-        }
+        protect(event, event.getPlayer(), event.getBlock().getWorld(), Protection.BREAK);
     }
-    
-    /**
-     * Handle block place protection.
-     */
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        Player player = event.getPlayer();
-        World world = event.getBlock().getWorld();
-        WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-        
-        if (settings.isProtectPlace() && !player.hasPermission("ultiworlds.bypass.protection")) {
-            event.setCancelled(true);
-            messages.send(player, messages.key("worlds.protection.place_denied"));
-        }
+        protect(event, event.getPlayer(), event.getBlock().getWorld(), Protection.PLACE);
     }
-    
-    /**
-     * Handle interaction protection.
-     */
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
-        Player player = event.getPlayer();
         if (event.getClickedBlock() == null) return;
-        
-        World world = event.getClickedBlock().getWorld();
-        WorldSettings settings = worldService.getOrCreateSettings(world.getName());
-        
-        if (settings.isProtectInteract() && !player.hasPermission("ultiworlds.bypass.protection")) {
-            event.setCancelled(true);
-            messages.send(player, messages.key("worlds.protection.interact_denied"));
+        protect(event, event.getPlayer(), event.getClickedBlock().getWorld(), Protection.INTERACT);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFill(PlayerBucketFillEvent event) {
+        if (event.getItemStack() != null && event.getItemStack().getType() == Material.MILK_BUCKET) return;
+        protect(event, event.getPlayer(), event.getBlock().getWorld(), Protection.BREAK);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onCapture(PlayerBucketEntityEvent event) {
+        protect(event, event.getPlayer(), event.getEntity().getWorld(), Protection.BREAK);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEmpty(PlayerBucketEmptyEvent event) {
+        protect(event, event.getPlayer(), event.getBlock().getWorld(), Protection.PLACE);
+    }
+
+    private static boolean decoration(Entity entity) {
+        return entity instanceof Painting || entity instanceof ItemFrame;
+    }
+
+    private static boolean vehicle(Entity entity) {
+        return entity instanceof Boat || entity instanceof Minecart;
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHang(HangingPlaceEvent event) {
+        if (decoration(event.getEntity())) {
+            protect(event, event.getPlayer(), event.getEntity().getWorld(), Protection.PLACE);
         }
     }
-    
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDetach(HangingBreakByEntityEvent event) {
+        if (decoration(event.getEntity())) {
+            protect(event, event.getRemover(), event.getEntity().getWorld(), Protection.BREAK);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPlace(EntityPlaceEvent event) {
+        Entity entity = event.getEntity();
+        if (vehicle(entity) || entity instanceof ArmorStand || entity instanceof EnderCrystal) {
+            protect(event, event.getPlayer(), entity.getWorld(), Protection.PLACE);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onVehicleDamage(VehicleDamageEvent event) {
+        if (vehicle(event.getVehicle())) {
+            protect(event, event.getAttacker(), event.getVehicle().getWorld(), Protection.BREAK);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onProtectedDamage(EntityDamageByEntityEvent event) {
+        Entity target = event.getEntity();
+        if (target instanceof Player || target instanceof Enemy || event.getCause() == DamageCause.THORNS) return;
+        if (target instanceof LivingEntity || decoration(target) || vehicle(target)) {
+            protect(event, event.getDamager(), target.getWorld(), Protection.BREAK);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFrame(PlayerInteractEntityEvent event) {
+        // Punching out an item goes through onProtectedDamage, independently of this right-click.
+        if (event.getRightClicked() instanceof ItemFrame frame) {
+            protect(event, event.getPlayer(), frame.getWorld(), Protection.INTERACT);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEquipment(PlayerArmorStandManipulateEvent event) {
+        protect(event, event.getPlayer(), event.getRightClicked().getWorld(), Protection.INTERACT);
+    }
+
     /**
      * Handle explosion protection for explosions with a source entity.
      */
