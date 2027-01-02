@@ -11,6 +11,7 @@ import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.PostConstruct;
 
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -35,6 +36,10 @@ import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.NotePlayEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -63,6 +68,8 @@ import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.WeakHashMap;
 
@@ -114,6 +121,10 @@ public class WorldListener implements Listener {
         if (!enabled) return;
         event.setCancelled(true);
         if (actor != player && notifiedSources.put(actor, true) != null) return;
+        notifyDenied(player, rule);
+    }
+
+    private void notifyDenied(Player player, Protection rule) {
         int tick = player.getTicksLived();
         Integer previous = lastNotice.put(player, tick);
         if (previous == null || previous != tick) {
@@ -137,8 +148,90 @@ public class WorldListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
-        if (event.getClickedBlock() == null) return;
-        protect(event, event.getPlayer(), event.getClickedBlock().getWorld(), Protection.INTERACT);
+        Block block = event.getClickedBlock();
+        if (block == null) return;
+        Player player = event.getPlayer();
+        if (player.hasPermission("ultiworlds.bypass.protection")
+                || !worldService.getOrCreateSettings(block.getWorld().getName()).isProtectInteract()) return;
+        if (event.getAction() == Action.LEFT_CLICK_BLOCK) {
+            // Paper checks isCancelled (block DENY) before computing mining progress.
+            // Suppress only the side effect of this attack, leaving BlockBreakEvent in charge.
+            switch (block.getType().name()) {
+                case "DRAGON_EGG", "NOTE_BLOCK", "REDSTONE_ORE", "DEEPSLATE_REDSTONE_ORE" -> {
+                    attacks.put(block, player);
+                    nextTick(() -> attacks.remove(block, player));
+                }
+            }
+            return;
+        }
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK) {
+            Material item = event.getMaterial();
+            if (event.useItemInHand() == Event.Result.DENY) {
+                event.setUseInteractedBlock(Event.Result.DENY);
+                return;
+            }
+            if (player.getGameMode() != GameMode.SPECTATOR && isPlacementOrBucket(item)) {
+                // Paper 26.3 useItemOn returns PASS before ItemStack.useOn for DENY + ALLOW.
+                // Secondary use skips the block but still runs native item and placement events.
+                if (!player.isSneaking()) {
+                    player.setSneaking(true);
+                    nextTick(() -> {
+                        try {
+                            if (player.getCurrentInput().isSneak()) return;
+                        } catch (NoSuchMethodError | NoClassDefFoundError olderApi) {
+                            // Older servers expose no client input snapshot.
+                        }
+                        player.setSneaking(false);
+                    });
+                }
+                return;
+            }
+            if (item.isAir() && !block.getType().isInteractable()) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+        event.setCancelled(true);
+        notifyDenied(player, Protection.INTERACT);
+    }
+
+    private static boolean isPlacementOrBucket(Material item) {
+        String name = item.name();
+        return (!item.isAir() && item.isBlock())
+            || item == Material.BUCKET || (name.endsWith("_BUCKET") && item != Material.MILK_BUCKET)
+            || name.endsWith("_BOAT") || name.endsWith("_RAFT") || name.endsWith("MINECART")
+            || name.equals("GLOW_ITEM_FRAME") || item == Material.ITEM_FRAME || item == Material.PAINTING
+            || item == Material.ARMOR_STAND || item == Material.END_CRYSTAL;
+    }
+
+    private static void nextTick(Runnable task) {
+        Bukkit.getScheduler().runTask(Bukkit.getPluginManager().getPlugin("UltiTools"), task);
+    }
+
+    // Egg movement and ore lighting are synchronous. Note playback is queued by the world.
+    private final Map<Block, Player> attacks = new HashMap<>();
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEggMove(BlockFromToEvent event) {
+        if (event.getBlock().getType() == Material.DRAGON_EGG) suppressAttack(event, event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onNote(NotePlayEvent event) {
+        suppressAttack(event, event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onOreLight(EntityChangeBlockEvent event) {
+        if (event.getEntity() instanceof Player player && player.equals(attacks.get(event.getBlock()))
+                && event.getBlock().getType().name().endsWith("REDSTONE_ORE")) {
+            suppressAttack(event, event.getBlock());
+        }
+    }
+
+    private void suppressAttack(Cancellable event, Block block) {
+        Player player = attacks.remove(block);
+        if (player != null) protect(event, player, block.getWorld(), Protection.INTERACT);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

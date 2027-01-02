@@ -5,6 +5,28 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [5.3.0] - 2027-01-02
+
+**Upgrade warning** In worlds with only `protectInteract` enabled, players can now mine and place blocks.
+Enable both `protectBreak` and `protectPlace` before upgrading to prevent this.
+
+**升级提醒** 只开启 `protectInteract` 的世界，升级后玩家能挖也能放。要防止破坏，请在升级前同时开启 `protectBreak` 和 `protectPlace`。
+
+Requires UltiTools-API 7.15.0 or later. To upgrade from 5.2.0, stop the server, back up configuration and data,
+replace the UltiWorlds JAR and restart. For earlier versions, read the [5.2.0 upgrade notes](https://github.com/UltiKits/UltiWorlds/blob/v5.2.0/CHANGELOG.md#520---2027-01-02) first.
+
+需要 UltiTools-API 7.15.0 或更高版本。从 5.2.0 升级时，先停服，备份配置和数据，替换 UltiWorlds JAR 后再启动。
+从更早版本升级前请先阅读 [5.2.0 升级说明](https://github.com/UltiKits/UltiWorlds/blob/v5.2.0/CHANGELOG.md#520---2027-01-02)。
+
+### Independent protection settings / 保护开关各自生效
+
+Interaction protection still blocks opening chests and using tools such as hoes. Mining and bucket collection follow
+break protection. Placing blocks or decorations and emptying buckets follow placement protection, even against a chest.
+The defaults, bypass permission and `/world protect` settings are unchanged.
+
+交互保护仍会阻止开箱、锄地等操作。挖掘和用桶舀取由破坏保护控制，放置方块、装饰物和倒桶由放置保护控制。
+允许放置时可以对着箱子放方块，箱子不会打开。默认值、绕过权限和 `/world protect` 的设置不变。
+
 ## [5.2.0] - 2027-01-02
 
 Requires UltiTools-API 7.15.0 or later. To upgrade from 5.1.0, stop the server, back up configuration and data,

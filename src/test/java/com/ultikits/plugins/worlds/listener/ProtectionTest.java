@@ -4,7 +4,12 @@ import com.ultikits.plugins.worlds.UltiWorldsTestHelper;
 import com.ultikits.plugins.worlds.entity.WorldSettings;
 import com.ultikits.plugins.worlds.service.WorldService;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.event.block.*;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.mockbukkit.mockbukkit.MockBukkit;
 import org.bukkit.block.Block;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
@@ -294,5 +299,132 @@ class ProtectionTest {
         fire(event);
         verify(event).setCancelled(true);
         verify(player).sendMessage(any(Component.class));
+    }
+
+    private PlayerInteractEvent click(Action action, Material item, EquipmentSlot hand) {
+        var click = mock(PlayerInteractEvent.class);
+        when(click.getClickedBlock()).thenReturn(block);
+        when(click.getPlayer()).thenReturn(player);
+        when(click.getAction()).thenReturn(action);
+        when(click.getHand()).thenReturn(hand);
+        when(click.getMaterial()).thenReturn(item);
+        return click;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STONE", "DRAGON_EGG", "NOTE_BLOCK", "REDSTONE_ORE", "DEEPSLATE_REDSTONE_ORE"})
+    void miningSurvivesInteractionProtection(String name) throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.valueOf(name));
+        var click = click(Action.LEFT_CLICK_BLOCK, Material.IRON_PICKAXE, EquipmentSlot.HAND);
+        fire(click);
+        verify(click, never()).setCancelled(true);
+        verify(click, never()).setUseInteractedBlock(any());
+        verify(player, never()).sendMessage(any(Component.class));
+        if (name.equals("STONE")) return;
+        BlockEvent effect = switch (name) {
+            case "DRAGON_EGG" -> mock(BlockFromToEvent.class);
+            case "NOTE_BLOCK" -> mock(NotePlayEvent.class);
+            default -> null;
+        };
+        if (effect != null) {
+            when(effect.getBlock()).thenReturn(block);
+            fire(effect);
+            verify((Cancellable) effect).setCancelled(true);
+        } else {
+            var light = mock(EntityChangeBlockEvent.class);
+            when(light.getBlock()).thenReturn(block);
+            when(light.getEntity()).thenReturn(player);
+            fire(light);
+            verify(light).setCancelled(true);
+        }
+        verify(player).sendMessage(any(Component.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"STONE", "BUCKET", "WATER_BUCKET", "LAVA_BUCKET", "COD_BUCKET",
+        "PAINTING", "ITEM_FRAME", "GLOW_ITEM_FRAME", "ARMOR_STAND", "OAK_BOAT", "BAMBOO_CHEST_RAFT",
+        "MINECART", "HOPPER_MINECART", "END_CRYSTAL"})
+    void secondaryUseSkipsChestButKeepsNativePlacement(String name) throws Exception {
+        when(player.getCurrentInput()).thenReturn(mock(org.bukkit.Input.class));
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.CHEST);
+        for (var hand : new EquipmentSlot[]{EquipmentSlot.HAND, EquipmentSlot.OFF_HAND}) {
+            var event = click(Action.RIGHT_CLICK_BLOCK, Material.valueOf(name), hand);
+            fire(event);
+            verify(event, never()).setCancelled(true);
+            verify(event, never()).setUseInteractedBlock(Event.Result.DENY);
+            verify(player).setSneaking(true);
+            MockBukkit.getMock().getScheduler().performOneTick();
+            verify(player).setSneaking(false);
+            verify(player, never()).sendMessage(any(Component.class));
+            clearInvocations(player);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IRON_HOE", "IRON_SHOVEL", "IRON_AXE", "BONE_MEAL", "FLINT_AND_STEEL", "COW_SPAWN_EGG"})
+    void otherItemsStillDenied(String name) throws Exception {
+        settings.setProtectInteract(true);
+        check(click(Action.RIGHT_CLICK_BLOCK, Material.valueOf(name), EquipmentSlot.OFF_HAND));
+    }
+
+    @Test
+    void tramplingStillDenied() throws Exception {
+        settings.setProtectInteract(true);
+        check(click(Action.PHYSICAL, Material.AIR, null));
+    }
+
+    @Test
+    void deniedItemCannotOpenChest() throws Exception {
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.CHEST);
+        var event = click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND);
+        when(event.useItemInHand()).thenReturn(Event.Result.DENY);
+        fire(event);
+        verify(event).setUseInteractedBlock(Event.Result.DENY);
+        verify(player, never()).setSneaking(anyBoolean());
+    }
+
+    @Test
+    void spectatorCannotUsePlacementToOpenChest() throws Exception {
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.CHEST);
+        when(player.getGameMode()).thenReturn(org.bukkit.GameMode.SPECTATOR);
+        check(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
+    }
+
+    @Test
+    void emptyHandOnStoneDoesNotPreemptOffhandNotice() throws Exception {
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.STONE);
+        fire(click(Action.RIGHT_CLICK_BLOCK, Material.AIR, EquipmentSlot.HAND));
+        verify(player, never()).sendMessage(any(Component.class));
+    }
+
+    @Test
+    void attackExpiresBeforeLaterRedstonePlayback() throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.NOTE_BLOCK);
+        fire(click(Action.LEFT_CLICK_BLOCK, Material.AIR, EquipmentSlot.HAND));
+        MockBukkit.getMock().getScheduler().performOneTick();
+        var note = mock(NotePlayEvent.class);
+        when(note.getBlock()).thenReturn(block);
+        fire(note);
+        verify(note, never()).setCancelled(true);
+    }
+
+    @Test
+    void existingSneakAndBypassAreUntouched() throws Exception {
+        settings.setProtectInteract(true);
+        when(player.isSneaking()).thenReturn(true);
+        fire(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
+        when(player.isSneaking()).thenReturn(false);
+        when(player.hasPermission("ultiworlds.bypass.protection")).thenReturn(true);
+        fire(click(Action.RIGHT_CLICK_BLOCK, Material.STONE, EquipmentSlot.HAND));
+        verify(player, never()).setSneaking(anyBoolean());
     }
 }
