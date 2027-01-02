@@ -67,6 +67,7 @@ import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.Plugin;
 
 import java.lang.reflect.Method;
@@ -162,8 +163,12 @@ public class WorldListener implements Listener {
             // Suppress only the side effect of this attack, leaving BlockBreakEvent in charge.
             switch (block.getType().name()) {
                 case "DRAGON_EGG", "NOTE_BLOCK", "REDSTONE_ORE", "DEEPSLATE_REDSTONE_ORE" -> {
-                    attacks.put(block, player);
-                    nextTick(() -> attacks.remove(block, player));
+                    Attack attack = new Attack(player);
+                    attacks.put(block, attack);
+                    // Note playback runs after the next scheduler heartbeat. Expire before the following world tick.
+                    long delay = block.getType() == Material.NOTE_BLOCK ? 2L : 1L;
+                    Bukkit.getScheduler().runTaskLater(Bukkit.getPluginManager().getPlugin("UltiTools"),
+                        () -> { if (attacks.get(block) == attack) attacks.remove(block); }, delay);
                 }
             }
             return;
@@ -175,15 +180,28 @@ public class WorldListener implements Listener {
                 return;
             }
             if (player.getGameMode() != GameMode.SPECTATOR && isPlacementOrBucket(item)) {
+                if (event.getHand() == EquipmentSlot.OFF_HAND) pendingNotices.remove(player, block);
                 // Paper 26.3 useItemOn returns PASS before ItemStack.useOn for DENY + ALLOW.
                 // Secondary use skips the block but still runs native item and placement events.
                 if (canUseBlock(block.getType()) && !player.isSneaking()) beginSecondaryUse(player);
                 return;
             }
-            if (item.isAir() && !canUseBlock(block.getType())) {
-                event.setCancelled(true);
-                return;
+            event.setCancelled(true);
+            if (item.isAir() && !canUseBlock(block.getType())) return;
+            // The client may send both hands for one click. Keep the main-hand item denied
+            // but let an actual off-hand use own the notice when it follows.
+            if (event.getHand() == EquipmentSlot.HAND) {
+                var off = player.getInventory().getItemInOffHand();
+                if (off != null && isPlacementOrBucket(off.getType())) {
+                    pendingNotices.put(player, block);
+                    nextTick(() -> {
+                        if (pendingNotices.remove(player, block)) notifyDenied(player, Protection.INTERACT);
+                    });
+                    return;
+                }
             }
+            notifyDenied(player, Protection.INTERACT);
+            return;
         }
         event.setCancelled(true);
         notifyDenied(player, Protection.INTERACT);
@@ -205,6 +223,8 @@ public class WorldListener implements Listener {
             || name.equals("GLOW_ITEM_FRAME") || item == Material.ITEM_FRAME || item == Material.PAINTING
             || item == Material.ARMOR_STAND || item == Material.END_CRYSTAL;
     }
+
+    private final Map<Player, Block> pendingNotices = new HashMap<>();
 
     // A failed placement may have no follow-up event. A stale fallback must not
     // restore a later click or a new connection with the same player UUID.
@@ -231,6 +251,7 @@ public class WorldListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
+        pendingNotices.remove(event.getPlayer());
         endSecondaryUse(event.getPlayer());
     }
 
@@ -244,7 +265,8 @@ public class WorldListener implements Listener {
     }
 
     // Egg movement and ore lighting are synchronous. Note playback is queued by the world.
-    private final Map<Block, Player> attacks = new HashMap<>();
+    private record Attack(Player player) {}
+    private final Map<Block, Attack> attacks = new HashMap<>();
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEggMove(BlockFromToEvent event) {
@@ -258,15 +280,17 @@ public class WorldListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onOreLight(EntityChangeBlockEvent event) {
-        if (event.getEntity() instanceof Player player && player.equals(attacks.get(event.getBlock()))
+        Attack attack = attacks.get(event.getBlock());
+        if (attack != null && attack.player().equals(event.getEntity())
                 && event.getBlock().getType().name().endsWith("REDSTONE_ORE")) {
-            suppressAttack(event, event.getBlock());
+            attacks.remove(event.getBlock());
+            event.setCancelled(true);
         }
     }
 
     private void suppressAttack(Cancellable event, Block block) {
-        Player player = attacks.remove(block);
-        if (player != null) protect(event, player, block.getWorld(), Protection.INTERACT);
+        Attack attack = attacks.remove(block);
+        if (attack != null) protect(event, attack.player(), block.getWorld(), Protection.INTERACT);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

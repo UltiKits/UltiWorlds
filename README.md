@@ -61,7 +61,7 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 
 #### 🛡️ 世界保护
 
-**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。
+**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。开启交互保护时，水桶对准栅栏可能把水倒在旁边，潜行也无法避免。若拿桶或船点击箱子、炼药锅时没有反应或提示，请按住潜行键，选有足够空间的有效位置重试。
 
 - **破坏与放置保护** - 保护方块、桶操作、装饰、载具与非怪物生物
 - **交互保护** - 禁止与方块交互、向展示框放入或转动物品、给盔甲架换装备
@@ -297,7 +297,7 @@ saved for the main world's group may be replaced later. Worlds in the same group
 
 #### 🛡️ World Protection
 
-**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds.
+**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds. With interaction protection on, water aimed at a fence may land beside it even when sneaking. If a bucket or boat does nothing against a chest or cauldron, sneak and try again with a valid target and enough space.
 - **`protectBreak`** prevents breaking blocks, filling buckets with fluids or aquatic creatures, and removing items from frames. It blocks melee attacks and player projectiles against paintings, frames, armor stands, boats, minecarts (except flaming-arrow detonations of TNT minecarts) and non-enemy mobs such as animals and villagers. It also blocks damage to those mobs from lingering potion clouds created by players. This setting controls mining and collection even when interaction protection is on. Milking remains available. PvP has its own setting.
 - **`protectPlace`** prevents emptying buckets and placing blocks, paintings, frames, armor stands, boats, minecarts and end crystals. With placement allowed and interaction protected, players can place a block against a chest without opening it.
 - **`protectInteract`** blocks opening chests and doors, triggering pressure plates, tilling soil, inserting or rotating items in frames and changing armor stand equipment. Mining, placement and bucket use follow the two settings above. Trading, riding and feeding remain available.

@@ -329,6 +329,7 @@ class ProtectionTest {
             default -> null;
         };
         if (effect != null) {
+            if (effect instanceof NotePlayEvent) MockBukkit.getMock().getScheduler().performOneTick();
             when(effect.getBlock()).thenReturn(block);
             fire(effect);
             verify((Cancellable) effect).setCancelled(true);
@@ -338,6 +339,8 @@ class ProtectionTest {
             when(light.getEntity()).thenReturn(player);
             fire(light);
             verify(light).setCancelled(true);
+            verify(player, never()).sendMessage(any(Component.class));
+            return;
         }
         verify(player).sendMessage(any(Component.class));
     }
@@ -410,7 +413,7 @@ class ProtectionTest {
         settings.setProtectInteract(true);
         when(block.getType()).thenReturn(Material.NOTE_BLOCK);
         fire(click(Action.LEFT_CLICK_BLOCK, Material.AIR, EquipmentSlot.HAND));
-        MockBukkit.getMock().getScheduler().performOneTick();
+        MockBukkit.getMock().getScheduler().performTicks(3);
         var note = mock(NotePlayEvent.class);
         when(note.getBlock()).thenReturn(block);
         fire(note);
@@ -536,5 +539,75 @@ class ProtectionTest {
         clearInvocations(player);
         MockBukkit.getMock().getScheduler().performOneTick();
         verifyNoInteractions(player);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "WOODEN_PICKAXE,TORCH,STONE,false", "WOODEN_PICKAXE,TORCH,STONE,true",
+        "AIR,OAK_PLANKS,CHEST,false", "AIR,OAK_PLANKS,CHEST,true",
+        "WOODEN_PICKAXE,WATER_BUCKET,STONE,false", "WOODEN_PICKAXE,WATER_BUCKET,STONE,true"})
+    void offhandDeterminesNotice(Material main, Material off, Material target, boolean denied) throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        settings.setProtectPlace(denied);
+        settings.setProtectBreak(true);
+        when(block.getType()).thenReturn(target);
+        when(player.isSneaking()).thenReturn(target == Material.CHEST);
+        var stack = new org.bukkit.inventory.ItemStack(off);
+        when(player.getInventory().getItemInOffHand()).thenReturn(stack);
+        fire(click(Action.RIGHT_CLICK_BLOCK, main, EquipmentSlot.HAND));
+        var second = click(Action.RIGHT_CLICK_BLOCK, off, EquipmentSlot.OFF_HAND);
+        fire(second);
+        verify(second, never()).setCancelled(true);
+        verify(player, never()).sendMessage(any(Component.class));
+        if (off == Material.WATER_BUCKET) {
+            var empty = mock(PlayerBucketEmptyEvent.class);
+            when(empty.getPlayer()).thenReturn(player);
+            when(empty.getBlock()).thenReturn(block);
+            fire(empty);
+            verify(empty, times(denied ? 1 : 0)).setCancelled(true);
+        } else {
+            var place = mock(BlockPlaceEvent.class);
+            when(place.getPlayer()).thenReturn(player);
+            when(place.getBlock()).thenReturn(block);
+            fire(place);
+            verify(place, times(denied ? 1 : 0)).setCancelled(true);
+        }
+        MockBukkit.getMock().getScheduler().performTicks(3);
+        verify(player, times(denied ? 1 : 0)).sendMessage(any(Component.class));
+        if (denied) verify(player).sendMessage((Component) argThat((Component c) ->
+            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(c).contains("cannot place")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IRON_HOE", "BONE_MEAL", "AIR"})
+    void mainHandStillBlockedWithOffhandBlock(String name) throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(name.equals("AIR") ? Material.CHEST : Material.GRASS_BLOCK);
+        var stack = new org.bukkit.inventory.ItemStack(Material.TORCH);
+        when(player.getInventory().getItemInOffHand()).thenReturn(stack);
+        var main = click(Action.RIGHT_CLICK_BLOCK, Material.valueOf(name), EquipmentSlot.HAND);
+        fire(main);
+        verify(main).setCancelled(true);
+        MockBukkit.getMock().getScheduler().performTicks(3);
+        verify(player).sendMessage(any(Component.class));
+    }
+
+    @Test
+    void queuedNoteConsumesOnlyOneAttack() throws Exception {
+        MockBukkit.createMockPlugin("UltiTools");
+        settings.setProtectInteract(true);
+        when(block.getType()).thenReturn(Material.NOTE_BLOCK);
+        fire(click(Action.LEFT_CLICK_BLOCK, Material.AIR, EquipmentSlot.HAND));
+        var note = mock(NotePlayEvent.class);
+        when(note.getBlock()).thenReturn(block);
+        MockBukkit.getMock().getScheduler().performOneTick();
+        fire(note);
+        verify(note).setCancelled(true);
+        MockBukkit.getMock().getScheduler().performTicks(3);
+        fire(note);
+        verify(note, times(1)).setCancelled(true);
     }
 }

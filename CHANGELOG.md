@@ -7,10 +7,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [5.3.0] - 2027-01-02
 
-**Upgrade warning** In worlds with only `protectInteract` enabled, players can now mine and place blocks.
+**Upgrade warning** In worlds with only `protectInteract` enabled, players can mine and place blocks after upgrading.
+In 5.2.0, placement was blocked and mining could trigger a denial even when the block eventually broke.
 Enable both `protectBreak` and `protectPlace` before upgrading to prevent this.
 
-**升级提醒** 只开启 `protectInteract` 的世界，升级后玩家能挖也能放。要防止破坏，请在升级前同时开启 `protectBreak` 和 `protectPlace`。
+**升级提醒** 只开启 `protectInteract` 的世界，升级后玩家能挖也能放。5.2.0 会阻止放置，挖掘时可能提示禁止交互，即使持续挖掘后方块仍会被挖掉。要防止破坏，请在升级前同时开启 `protectBreak` 和 `protectPlace`。
 
 Requires UltiTools-API 7.15.0 or later. To upgrade from 5.2.0, stop the server, back up configuration and data,
 replace the UltiWorlds JAR and restart. For earlier versions, read the [5.2.0 upgrade notes](https://github.com/UltiKits/UltiWorlds/blob/v5.2.0/CHANGELOG.md#520---2027-01-02) first.
@@ -26,6 +27,10 @@ The defaults, bypass permission and `/world protect` settings are unchanged.
 
 交互保护仍会阻止开箱、锄地等操作。挖掘和用桶舀取由破坏保护控制，放置方块、装饰物和倒桶由放置保护控制。
 允许放置时可以对着箱子放方块，箱子不会打开。默认值、绕过权限和 `/world protect` 的设置不变。
+
+**Known limits** With interaction protection on, water aimed at a fence may land beside it even when sneaking. If a bucket or boat does nothing against a chest or cauldron, sneak and try again with a valid target and enough space.
+
+**已知限制** 开启交互保护时，水桶对准栅栏可能把水倒在旁边，潜行也无法避免。若拿桶或船点击箱子、炼药锅时没有反应或提示，请按住潜行键，选有足够空间的有效位置重试。
 
 ## [5.2.0] - 2027-01-02
 
