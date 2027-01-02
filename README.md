@@ -61,7 +61,7 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 
 #### 🛡️ 世界保护
 
-**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。
+**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。开启交互保护时，水桶对准栅栏可能把水倒在旁边，潜行也无法避免。若拿桶或船点击箱子、炼药锅时没有反应或提示，请按住潜行键，选有足够空间的有效位置重试。
 
 - **破坏与放置保护** - 保护方块、桶操作、装饰、载具与非怪物生物
 - **交互保护** - 禁止与方块交互、向展示框放入或转动物品、给盔甲架换装备
@@ -117,9 +117,9 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 | `locked` | true/false | 锁定世界 |
 | `blocked` | true/false | 禁止进入 |
 | `autoUnload` | true/false | 无人时自动卸载 |
-| `protectBreak` | true/false | 禁止破坏方块、用桶舀取液体或水生生物（挤奶除外）、取出展示框物品、近战或用弹射物破坏画、展示框、盔甲架、船、矿车（火焰箭引爆 TNT 矿车除外）或伤害动物、村民等非怪物生物。也拦截玩家投出的滞留型伤害药水云对这些生物的伤害。玩家间伤害由 PVP 控制 |
-| `protectPlace` | true/false | 禁止放置方块、画、展示框、盔甲架、船、矿车和末影水晶，以及倒出桶中内容物 |
-| `protectInteract` | true/false | 禁止方块交互、往展示框放入或转动物品、给盔甲架换装备。交易、骑乘和喂养不受影响 |
+| `protectBreak` | true/false | 独立控制挖掘和舀取。开启后禁止破坏方块、用桶舀取液体或水生生物（挤奶除外）、取出展示框物品、近战或用弹射物破坏画、展示框、盔甲架、船、矿车（火焰箭引爆 TNT 矿车除外）或伤害动物、村民等非怪物生物。也拦截玩家投出的滞留型伤害药水云对这些生物的伤害。玩家间伤害由 PVP 控制 |
+| `protectPlace` | true/false | 禁止放置方块、画、展示框、盔甲架、船、矿车和末影水晶，以及倒出桶中内容物。关闭后，即使开启交互保护也能对着箱子放方块 |
+| `protectInteract` | true/false | 禁止开箱、开门、踩压力板、锄地等交互。挖掘、放置和用桶舀取或倒出由上面两项控制。还禁止往展示框放入或转动物品、给盔甲架换装备。交易、骑乘和喂养不受影响 |
 | `protectExplosion` | true/false | 禁止爆炸破坏 |
 | `displayname` | 文本 | 显示名称，可用 `&` 颜色代码 |
 | `description` | 文本 | 世界描述 |
@@ -297,10 +297,10 @@ saved for the main world's group may be replaced later. Worlds in the same group
 
 #### 🛡️ World Protection
 
-**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds.
-- **`protectBreak`** prevents breaking blocks, filling buckets with fluids or aquatic creatures, and removing items from frames. It blocks melee attacks and player projectiles against paintings, frames, armor stands, boats, minecarts (except flaming-arrow detonations of TNT minecarts) and non-enemy mobs such as animals and villagers. It also blocks damage to those mobs from lingering potion clouds created by players. Milking remains available. PvP has its own setting.
-- **`protectPlace`** prevents emptying buckets and placing blocks, paintings, frames, armor stands, boats, minecarts and end crystals.
-- **`protectInteract`** prevents block interaction, inserting or rotating items in frames and changing armor stand equipment. Trading, riding and feeding remain available.
+**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds. With interaction protection on, water aimed at a fence may land beside it even when sneaking. If a bucket or boat does nothing against a chest or cauldron, sneak and try again with a valid target and enough space.
+- **`protectBreak`** prevents breaking blocks, filling buckets with fluids or aquatic creatures, and removing items from frames. It blocks melee attacks and player projectiles against paintings, frames, armor stands, boats, minecarts (except flaming-arrow detonations of TNT minecarts) and non-enemy mobs such as animals and villagers. It also blocks damage to those mobs from lingering potion clouds created by players. This setting controls mining and collection even when interaction protection is on. Milking remains available. PvP has its own setting.
+- **`protectPlace`** prevents emptying buckets and placing blocks, paintings, frames, armor stands, boats, minecarts and end crystals. With placement allowed and interaction protected, players can place a block against a chest without opening it.
+- **`protectInteract`** blocks opening chests and doors, triggering pressure plates, tilling soil, inserting or rotating items in frames and changing armor stand equipment. Mining, placement and bucket use follow the two settings above. Trading, riding and feeding remain available.
 - **Explosion Protection** - Prevent explosion damage
 - **PVP Control** - Per-world PVP toggle
 - **Mob Control** - Independent monster/animal spawn control
