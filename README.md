@@ -53,7 +53,7 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 #### 🚀 传送系统
 
 - **快速传送** - 支持GUI界面和命令行传送
-- **传送冷却** - 可配置的传送冷却时间
+- **传送冷却** - 可配置的传送冷却时间，剩余秒数向上取整，冷却中至少显示 1 秒
 - **出生点管理** - 每个世界独立的出生点设置
 - **安全落点** - 世界自身的出生点会伤到玩家时（岩浆、火、卡在方块里、高处坠落），改到附近 16 格内最近的安全位置；找不到就不传送并说明原因。
   用 `/world setspawn` 保存的出生点按原样使用，创造和旁观模式的玩家直接传送到出生点
@@ -61,8 +61,10 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 
 #### 🛡️ 世界保护
 
-- **方块保护** - 禁止破坏/放置方块
-- **交互保护** - 禁止与方块交互
+**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。
+
+- **破坏与放置保护** - 保护方块、桶操作、装饰、载具与非怪物生物
+- **交互保护** - 禁止与方块交互、向展示框放入或转动物品、给盔甲架换装备
 - **爆炸保护** - 防止爆炸破坏地形
 - **PVP 控制** - 每个世界独立的 PVP 开关
 - **生物控制** - 独立控制怪物/动物生成
@@ -115,9 +117,9 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 | `locked` | true/false | 锁定世界 |
 | `blocked` | true/false | 禁止进入 |
 | `autoUnload` | true/false | 无人时自动卸载 |
-| `protectBreak` | true/false | 禁止破坏方块 |
-| `protectPlace` | true/false | 禁止放置方块 |
-| `protectInteract` | true/false | 禁止交互 |
+| `protectBreak` | true/false | 禁止破坏方块、用桶舀取液体或水生生物（挤奶除外）、取出展示框物品、近战或用弹射物破坏画、展示框、盔甲架、船、矿车（火焰箭引爆 TNT 矿车除外）或伤害动物、村民等非怪物生物。也拦截玩家投出的滞留型伤害药水云对这些生物的伤害。玩家间伤害由 PVP 控制 |
+| `protectPlace` | true/false | 禁止放置方块、画、展示框、盔甲架、船、矿车和末影水晶，以及倒出桶中内容物 |
+| `protectInteract` | true/false | 禁止方块交互、往展示框放入或转动物品、给盔甲架换装备。交易、骑乘和喂养不受影响 |
 | `protectExplosion` | true/false | 禁止爆炸破坏 |
 | `displayname` | 文本 | 显示名称，可用 `&` 颜色代码 |
 | `description` | 文本 | 世界描述 |
@@ -286,7 +288,7 @@ saved for the main world's group may be replaced later. Worlds in the same group
 #### 🚀 Teleportation System
 
 - **Quick Teleport** - GUI and command-line teleportation
-- **Teleport Cooldown** - Configurable cooldown between teleports
+- **Teleport Cooldown** - Configurable cooldown between teleports. While blocked, the wait rounds up to at least one second.
 - **Spawn Management** - Independent spawn points per world
 - **Safe Arrival** - If a world's own spawn point would hurt the player (lava, fire, inside blocks, a deep fall), the player
   arrives at the nearest safe place within 16 blocks instead; without one, the player is not teleported and is told why.
@@ -294,8 +296,11 @@ saved for the main world's group may be replaced later. Worlds in the same group
 - **Permission Control** - Per-world access permissions
 
 #### 🛡️ World Protection
-- **Block Protection** - Prevent block breaking/placing
-- **Interaction Protection** - Prevent block interaction
+
+**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds.
+- **`protectBreak`** prevents breaking blocks, filling buckets with fluids or aquatic creatures, and removing items from frames. It blocks melee attacks and player projectiles against paintings, frames, armor stands, boats, minecarts (except flaming-arrow detonations of TNT minecarts) and non-enemy mobs such as animals and villagers. It also blocks damage to those mobs from lingering potion clouds created by players. Milking remains available. PvP has its own setting.
+- **`protectPlace`** prevents emptying buckets and placing blocks, paintings, frames, armor stands, boats, minecarts and end crystals.
+- **`protectInteract`** prevents block interaction, inserting or rotating items in frames and changing armor stand equipment. Trading, riding and feeding remain available.
 - **Explosion Protection** - Prevent explosion damage
 - **PVP Control** - Per-world PVP toggle
 - **Mob Control** - Independent monster/animal spawn control
