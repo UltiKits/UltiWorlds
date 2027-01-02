@@ -16,6 +16,7 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Ambient;
 import org.bukkit.entity.Animals;
+import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.EnderCrystal;
@@ -92,14 +93,17 @@ public class WorldListener implements Listener {
         BREAK, PLACE, INTERACT
     }
 
-    // One click can produce several events. A deflected arrow can hit again on later ticks.
-    // Weak keys keep neither disconnected players nor spent projectiles alive.
+    // One click can produce several events. Arrows can bounce and lingering clouds can pulse again.
+    // Weak keys keep neither disconnected players nor spent damage sources alive.
     private final WeakHashMap<Player, Integer> lastNotice = new WeakHashMap<>();
-    private final WeakHashMap<Projectile, Boolean> notifiedShots = new WeakHashMap<>();
+    private final WeakHashMap<Entity, Boolean> notifiedSources = new WeakHashMap<>();
 
     private void protect(Cancellable event, Entity actor, World world, Protection rule) {
-        Projectile shot = actor instanceof Projectile projectile ? projectile : null;
-        Object source = shot == null ? actor : shot.getShooter();
+        Object source = switch (actor) {
+            case Projectile projectile -> projectile.getShooter();
+            case AreaEffectCloud cloud -> cloud.getSource();
+            case null, default -> actor;
+        };
         if (!(source instanceof Player player) || player.hasPermission("ultiworlds.bypass.protection")) return;
         WorldSettings settings = worldService.getOrCreateSettings(world.getName());
         boolean enabled = switch (rule) {
@@ -109,7 +113,7 @@ public class WorldListener implements Listener {
         };
         if (!enabled) return;
         event.setCancelled(true);
-        if (shot != null && notifiedShots.put(shot, true) != null) return;
+        if (actor != player && notifiedSources.put(actor, true) != null) return;
         int tick = player.getTicksLived();
         Integer previous = lastNotice.put(player, tick);
         if (previous == null || previous != tick) {

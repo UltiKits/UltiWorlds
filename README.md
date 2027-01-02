@@ -61,6 +61,8 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 
 #### 🛡️ 世界保护
 
+**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。
+
 - **破坏与放置保护** - 保护方块、桶操作、装饰、载具与非怪物生物
 - **交互保护** - 禁止与方块交互、向展示框放入或转动物品、给盔甲架换装备
 - **爆炸保护** - 防止爆炸破坏地形
@@ -115,7 +117,7 @@ Requires UltiTools-API 7.15.0 or later; an older framework refuses to load this 
 | `locked` | true/false | 锁定世界 |
 | `blocked` | true/false | 禁止进入 |
 | `autoUnload` | true/false | 无人时自动卸载 |
-| `protectBreak` | true/false | 禁止破坏方块、用桶舀取液体或水生生物（挤奶除外）、取出展示框物品、近战或用弹射物破坏画、展示框、盔甲架、船、矿车或伤害动物、村民等非怪物生物。玩家间伤害由 PVP 控制 |
+| `protectBreak` | true/false | 禁止破坏方块、用桶舀取液体或水生生物（挤奶除外）、取出展示框物品、近战或用弹射物破坏画、展示框、盔甲架、船、矿车（火焰箭引爆 TNT 矿车除外）或伤害动物、村民等非怪物生物。也拦截玩家投出的滞留型伤害药水云对这些生物的伤害。玩家间伤害由 PVP 控制 |
 | `protectPlace` | true/false | 禁止放置方块、画、展示框、盔甲架、船、矿车和末影水晶，以及倒出桶中内容物 |
 | `protectInteract` | true/false | 禁止方块交互、往展示框放入或转动物品、给盔甲架换装备。交易、骑乘和喂养不受影响 |
 | `protectExplosion` | true/false | 禁止爆炸破坏 |
@@ -294,7 +296,9 @@ saved for the main world's group may be replaced later. Worlds in the same group
 - **Permission Control** - Per-world access permissions
 
 #### 🛡️ World Protection
-- **`protectBreak`** prevents breaking blocks, filling buckets with fluids or aquatic creatures, and removing items from frames. It blocks melee attacks and player projectiles against paintings, frames, armor stands, boats, minecarts and non-enemy mobs such as animals and villagers. Milking remains available. PvP has its own setting.
+
+**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds.
+- **`protectBreak`** prevents breaking blocks, filling buckets with fluids or aquatic creatures, and removing items from frames. It blocks melee attacks and player projectiles against paintings, frames, armor stands, boats, minecarts (except flaming-arrow detonations of TNT minecarts) and non-enemy mobs such as animals and villagers. It also blocks damage to those mobs from lingering potion clouds created by players. Milking remains available. PvP has its own setting.
 - **`protectPlace`** prevents emptying buckets and placing blocks, paintings, frames, armor stands, boats, minecarts and end crystals.
 - **`protectInteract`** prevents block interaction, inserting or rotating items in frames and changing armor stand equipment. Trading, riding and feeding remain available.
 - **Explosion Protection** - Prevent explosion damage

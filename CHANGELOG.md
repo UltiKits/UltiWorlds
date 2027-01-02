@@ -15,7 +15,10 @@ For earlier versions, read the [5.1.0 upgrade notes](https://github.com/UltiKits
 
 Break protection now covers bucket collection, decorations, vehicles and player attacks on non-enemy mobs.
 Placement protection covers emptying buckets, decorations, vehicles and end crystals. Interaction protection covers
-item frames and armor stand equipment. A denied teleport now shows at least one second remaining.
+item frames and armor stand equipment. Break protection also stops player-created lingering potion clouds from damaging non-enemy mobs.
+A teleport denied by the cooldown now shows at least one second remaining.
+
+**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds.
 
 ### 升级说明
 
@@ -25,7 +28,9 @@ item frames and armor stand equipment. A denied teleport now shows at least one 
 ### 世界保护与传送冷却
 
 破坏保护新增用桶舀取、破坏装饰和载具、攻击非怪物生物。放置保护新增倒桶、放置装饰、载具与末影水晶。
-交互保护新增展示框操作和盔甲架换装。因冷却拒绝传送时，剩余时间至少显示 1 秒。
+交互保护新增展示框操作和盔甲架换装。破坏保护也会拦截玩家投出的滞留型伤害药水云对非怪物生物的伤害。因冷却拒绝传送时，剩余时间至少显示 1 秒。
+
+**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。
 
 ## [5.1.0] - 2027-01-01
 

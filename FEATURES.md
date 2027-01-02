@@ -139,10 +139,14 @@ For `ultiworlds.world.change-effects`, a failed destination settings read leaves
 The listener still calls the registered inventory service with both worlds so it can track
 which group owns the player's items (#98).
 
+**Known limits** A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds.
+
+**已知限制** 火焰箭可在载具受伤事件触发前引爆 TNT 矿车，爆炸仍可能伤害附近生物。玩家也可以在受保护的世界放置和破坏坐垫（`Cushion`）。
+
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultiworlds.protection.collect | Break protection blocks bucket collection of fluids and aquatic mobs | event | fill a bucket | n/a | n/a | player | brief | WorldListener#onFill, WorldListener#onCapture |
-| ultiworlds.protection.damage | Break protection blocks player melee and projectile damage to non-enemy mobs, paintings, frames, armor stands, boats and minecarts, including knocking out frame contents | event | attack an entity | n/a | n/a | player | brief | WorldListener#onDetach, WorldListener#onVehicleDamage, WorldListener#onProtectedDamage |
+| ultiworlds.protection.damage | Break protection blocks player melee and projectile damage to non-enemy mobs, paintings, frames, armor stands, boats and minecarts, including knocking out frame contents. Also blocks damage to non-enemy mobs from player-created lingering potion clouds. See the TNT minecart exception above | event | attack an entity | n/a | n/a | player | brief | WorldListener#onDetach, WorldListener#onVehicleDamage, WorldListener#onProtectedDamage |
 | ultiworlds.protection.place | Placement protection blocks emptying buckets and placing paintings, frames, armor stands, boats, minecarts and end crystals | event | empty bucket or place entity | n/a | n/a | player | brief | WorldListener#onEmpty, WorldListener#onHang, WorldListener#onPlace |
 | ultiworlds.protection.equipment | Interaction protection blocks frame insertion and rotation and armor stand equipment changes | event | right-click frame or armor stand | n/a | n/a | player | brief | WorldListener#onFrame, WorldListener#onEquipment |
 | ultiworlds.protection.block-break | Cancel block-breaking in a world with `protect_break` enabled, unless the breaker holds `ultiworlds.bypass.protection` | event | break a block in a protected world | n/a | n/a | player | brief | WorldListener#onBlockBreak |

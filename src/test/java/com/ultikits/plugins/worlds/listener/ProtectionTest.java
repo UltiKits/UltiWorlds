@@ -192,7 +192,7 @@ class ProtectionTest {
 
     @ParameterizedTest
     @ValueSource(classes = {Cow.class, Villager.class, Bat.class, Wolf.class, Cod.class,
-            ArmorStand.class, ItemFrame.class, Painting.class, Boat.class, Minecart.class})
+            ArmorStand.class, ItemFrame.class})
     void projectile(Class<? extends Entity> type) throws Exception {
         settings.setProtectBreak(true);
         var event = mock(EntityDamageByEntityEvent.class);
@@ -200,6 +200,34 @@ class ProtectionTest {
         var arrow = mock(Arrow.class);
         when(event.getEntity()).thenReturn(entity);
         when(event.getDamager()).thenReturn(arrow);
+        checkArrow(event, arrow);
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {Painting.class, ItemFrame.class})
+    void arrowHitsHanging(Class<? extends Hanging> type) throws Exception {
+        settings.setProtectBreak(true);
+        var event = mock(HangingBreakByEntityEvent.class);
+        var hanging = target(type);
+        var arrow = mock(Arrow.class);
+        when(event.getEntity()).thenReturn(hanging);
+        when(event.getRemover()).thenReturn(arrow);
+        checkArrow(event, arrow);
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {Boat.class, Minecart.class})
+    void arrowHitsVehicle(Class<? extends Vehicle> type) throws Exception {
+        settings.setProtectBreak(true);
+        var event = mock(VehicleDamageEvent.class);
+        var vehicle = target(type);
+        var arrow = mock(Arrow.class);
+        when(event.getVehicle()).thenReturn(vehicle);
+        when(event.getAttacker()).thenReturn(arrow);
+        checkArrow(event, arrow);
+    }
+
+    private <T extends Event & Cancellable> void checkArrow(T event, Arrow arrow) throws Exception {
         fire(event);
         verify(event, never()).setCancelled(true);
         when(arrow.getShooter()).thenReturn(player);
@@ -208,6 +236,32 @@ class ProtectionTest {
         fire(event);
         verify(event, times(2)).setCancelled(true);
         verify(player).sendMessage(any(Component.class));
+    }
+
+    @Test
+    void lingeringDamageIsBlockedOnEveryPulseButReportedOncePerCloud() throws Exception {
+        settings.setProtectBreak(true);
+        var event = mock(EntityDamageByEntityEvent.class);
+        var cow = target(Cow.class);
+        var cloud = mock(AreaEffectCloud.class);
+        when(event.getEntity()).thenReturn(cow);
+        when(event.getDamager()).thenReturn(cloud);
+        fire(event);
+        verify(event, never()).setCancelled(true);
+        when(cloud.getSource()).thenReturn(player);
+        check(event);
+        when(player.getTicksLived()).thenReturn(20);
+        fire(event);
+        verify(event, times(2)).setCancelled(true);
+        verify(player).sendMessage(any(Component.class));
+
+        var otherCloud = mock(AreaEffectCloud.class);
+        when(otherCloud.getSource()).thenReturn(player);
+        when(event.getDamager()).thenReturn(otherCloud);
+        when(player.getTicksLived()).thenReturn(40);
+        fire(event);
+        verify(event, times(3)).setCancelled(true);
+        verify(player, times(2)).sendMessage(any(Component.class));
     }
 
     @Test

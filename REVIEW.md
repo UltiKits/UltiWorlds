@@ -8,3 +8,8 @@ areas. Measure the outgoing dialog separately with a full page and descriptions.
 The framework warns at 160 KiB and can switch to the plain dialog above 256 KiB.
 Long descriptions can still reach that limit. Keep all lines and the plain
 dialog's travel actions available.
+
+## World protection limits (#173)
+
+A flaming arrow can detonate a TNT minecart before the vehicle damage event fires. The explosion can hurt nearby mobs. Players can also place and break cushions (`Cushion`) in protected worlds.
+Cushion removal uses a separate break event. Revisit these cases if protection expands to detonation or cushion events.
